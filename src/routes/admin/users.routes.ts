@@ -17,21 +17,21 @@ export const usersRoutes = new Elysia({ prefix: '/admin/users' })
       });
       return { success: true, ...result };
     } catch (err: any) {
-      return { success: false, message: err.message };
+      return { success: false, message: err.message, data: [], pagination: { currentPage: 1, totalPages: 1, totalCount: 0, pageSize: 20 } };
     }
   })
 
   // ── Change user role ──
   .patch('/role', async ({ body }) => {
     try {
-      const result = await userAdminService.changeRole(body.uid, body.role as UserRole);
+      const result = await userAdminService.changeRole(body.username, body.role as UserRole);
       return result;
     } catch (err: any) {
       return { success: false, message: err.message };
     }
   }, {
     body: t.Object({
-      uid: t.String(),
+      username: t.String(),
       role: t.String()
     })
   })
@@ -39,14 +39,14 @@ export const usersRoutes = new Elysia({ prefix: '/admin/users' })
   // ── Change user status ──
   .patch('/status', async ({ body }) => {
     try {
-      const result = await userAdminService.changeStatus(body.uid, body.status as UserStatus);
+      const result = await userAdminService.changeStatus(body.username, body.status as UserStatus);
       return result;
     } catch (err: any) {
       return { success: false, message: err.message };
     }
   }, {
     body: t.Object({
-      uid: t.String(),
+      username: t.String(),
       status: t.String()
     })
   });

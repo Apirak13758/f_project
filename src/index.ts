@@ -1,9 +1,65 @@
-import { Elysia } from "elysia";
+import { Elysia, t } from "elysia";
 import { cors } from '@elysiajs/cors';
+import { jwt } from '@elysiajs/jwt';
+import { authenticateUser, searchADUsers } from './services/auth';
+import { ldapRoutes } from './routes/admin/ldap.routes';
+import { usersRoutes } from './routes/admin/users.routes';
 
 const app = new Elysia()
   .use(cors())
+  .use(
+    jwt({
+        name: 'jwt',
+        secret: process.env.JWT_SECRET!
+    })
+  )
   .get("/", () => "Hello from SupportHub Elysia Backend!")
+  .group('/auth', (app) => 
+    app.post('/login', async ({ body, jwt, set, server, request }) => {
+        try {
+            // Get IP Address
+            const ipAddress = server?.requestIP(request)?.address || '';
+            const { username, password } = body;
+            
+            const userPayload = await authenticateUser(username, password, ipAddress);
+            
+            // Generate JWT (8 hours expiry)
+            const token = await jwt.sign({
+                ...userPayload,
+                exp: Math.floor(Date.now() / 1000) + 8 * 3600
+            });
+            
+            return {
+                success: true,
+                accessToken: token,
+                user: userPayload
+            };
+        } catch (error: any) {
+            set.status = 401;
+            return {
+                success: false,
+                message: error.message || 'Invalid Username or Password'
+            };
+        }
+    }, {
+        body: t.Object({
+            username: t.String(),
+            password: t.String()
+        })
+    })
+  )
+  .group('/users', (app) =>
+    app.get('/search', async ({ query }) => {
+        const q = (query.q as string) || '';
+        if (q.length < 2) return { results: [] };
+        
+        const results = await searchADUsers(q);
+        return { results };
+    })
+  )
+  // ── Admin Routes ──
+  .use(ldapRoutes)
+  .use(usersRoutes)
   .listen(3000);
 
 console.log(

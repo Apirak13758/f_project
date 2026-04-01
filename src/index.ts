@@ -2,6 +2,8 @@ import { Elysia, t } from "elysia";
 import { cors } from '@elysiajs/cors';
 import { jwt } from '@elysiajs/jwt';
 import { authenticateUser, searchADUsers } from './services/auth';
+
+// Route imports (1 prefix = 1 file)
 import { ldapRoutes } from './routes/admin/ldap.routes';
 import { usersRoutes } from './routes/admin/users.routes';
 
@@ -14,10 +16,11 @@ const app = new Elysia()
     })
   )
   .get("/", () => "Hello from SupportHub Elysia Backend!")
+
+  // ── Auth Routes (/auth) ──
   .group('/auth', (app) => 
     app.post('/login', async ({ body, jwt, set, server, request }) => {
         try {
-            // Get IP Address
             const ipAddress = server?.requestIP(request)?.address || '';
             const { username, password } = body;
             
@@ -48,6 +51,8 @@ const app = new Elysia()
         })
     })
   )
+
+  // ── Users Search Routes (/users) ──
   .group('/users', (app) =>
     app.get('/search', async ({ query }) => {
         const q = (query.q as string) || '';
@@ -57,9 +62,10 @@ const app = new Elysia()
         return { results };
     })
   )
-  // ── Admin Routes ──
-  .use(ldapRoutes)
-  .use(usersRoutes)
+
+  // ── Admin Routes (1 prefix = 1 file) ──
+  .use(ldapRoutes)     // /admin/ldap/*
+  .use(usersRoutes)    // /admin/users/*
   .listen(3000);
 
 console.log(

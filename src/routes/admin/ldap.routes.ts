@@ -7,6 +7,16 @@ export const ldapRoutes = new Elysia({ prefix: '/admin/ldap' })
     return { success: true, servers: ldapService.getServers() };
   })
 
+  // ── Get connection status + user count for a specific server ──
+  .get('/server-status/:serverId', async ({ params }) => {
+    try {
+      const status = await ldapService.getServerStatus(params.serverId);
+      return { success: true, status };
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  })
+
   // ── Get users from a specific server ──
   .get('/users/:serverId', async ({ params }) => {
     try {
@@ -18,16 +28,54 @@ export const ldapRoutes = new Elysia({ prefix: '/admin/ldap' })
   })
 
   // ── Get single user by UID ──
+  // For AD (internal): user object already contains flat computed fields (isDisabled, isLocked, …)
+  // For OpenLDAP (external): accountStatus is returned as a separate nested object
   .get('/user/:serverId/:uid', async ({ params }) => {
     try {
-      const user = await ldapService.getUserByUid(params.serverId, params.uid);
+      const [user, accountStatus] = await Promise.all([
+        ldapService.getUserByUid(params.serverId, params.uid),
+        ldapService.getAccountStatus(params.serverId, params.uid)
+      ]);
       if (!user) {
         return { success: false, message: 'ไม่พบผู้ใช้งาน' };
       }
-      return { success: true, user };
+      return { success: true, user, accountStatus };
     } catch (err: any) {
       return { success: false, message: err.message };
     }
+  })
+
+  // ── Get account status for a user ──
+  .get('/account-status/:serverId/:uid', async ({ params }) => {
+    try {
+      const status = await ldapService.getAccountStatus(params.serverId, params.uid);
+      if (!status) {
+        return { success: false, message: 'ไม่พบผู้ใช้งาน' };
+      }
+      return { success: true, status };
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  })
+
+  // ── Update account status (enable / disable / unlock) ──
+  .post('/account-action', async ({ body }) => {
+    try {
+      const result = await ldapService.updateAccountStatus(
+        body.serverId,
+        body.uid,
+        body.action as 'enable' | 'disable' | 'unlock'
+      );
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      uid: t.String(),
+      action: t.Union([t.Literal('enable'), t.Literal('disable'), t.Literal('unlock')])
+    })
   })
 
   // ── Create single user ──

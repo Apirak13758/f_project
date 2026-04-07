@@ -198,4 +198,167 @@ export const ldapRoutes = new Elysia({ prefix: '/admin/ldap' })
       uid: t.String(),
       confirmUid: t.String()
     })
+  })
+
+  // ── Get events list ──
+  .get('/events/:serverId', async ({ params }) => {
+    try {
+      const events = await ldapService.getEvents(params.serverId);
+      return { success: true, events };
+    } catch (err: any) {
+      return { success: false, message: err.message, events: [] };
+    }
+  })
+
+  // ── Create event (OU) + optional event number + group ──
+  .post('/events/create', async ({ body }) => {
+    try {
+      const result = await ldapService.createEvent(body.serverId, body.eventName, body.eventNumber);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      eventName: t.String(),
+      eventNumber: t.Optional(t.String())
+    })
+  })
+
+  // ── Rename event OU ──
+  .post('/events/rename', async ({ body }) => {
+    try {
+      const result = await ldapService.renameEvent(body.serverId, body.oldName, body.newName);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      oldName: t.String(),
+      newName: t.String()
+    })
+  })
+
+  // ── Rename event number sub-OU ──
+  .post('/events/rename-number', async ({ body }) => {
+    try {
+      const result = await ldapService.renameEventNumber(body.serverId, body.eventName, body.oldNumber, body.newNumber);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      eventName: t.String(),
+      oldNumber: t.String(),
+      newNumber: t.String()
+    })
+  })
+
+  // ── Delete entire event OU + all users + groups ──
+  .post('/events/delete', async ({ body }) => {
+    try {
+      const result = await ldapService.deleteEvent(body.serverId, body.eventName);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      eventName: t.String()
+    })
+  })
+
+  // ── Delete event number sub-OU + users + group ──
+  .post('/events/delete-number', async ({ body }) => {
+    try {
+      const result = await ldapService.deleteEventNumber(body.serverId, body.eventName, body.eventNumber);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      eventName: t.String(),
+      eventNumber: t.String()
+    })
+  })
+
+  // ── Add event number to existing event + create group ──
+  .post('/events/add-number', async ({ body }) => {
+    try {
+      const result = await ldapService.createEventNumber(body.serverId, body.eventName, body.eventNumber);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      eventName: t.String(),
+      eventNumber: t.String()
+    })
+  })
+
+  // ── Get groups list ──
+  .get('/groups/:serverId', async ({ params }) => {
+    try {
+      const groups = await ldapService.getGroups(params.serverId);
+      return { success: true, groups };
+    } catch (err: any) {
+      return { success: false, message: err.message, groups: [] };
+    }
+  })
+
+  // ── Add members to group ──
+  .post('/groups/add-members', async ({ body }) => {
+    try {
+      const result = await ldapService.addMembersToGroup(body.serverId, body.groupCn, body.memberDns);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      groupCn: t.String(),
+      memberDns: t.Array(t.String())
+    })
+  })
+
+  // ── Remove members from group ──
+  .post('/groups/remove-members', async ({ body }) => {
+    try {
+      const result = await ldapService.removeMembersFromGroup(body.serverId, body.groupCn, body.memberDns);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      groupCn: t.String(),
+      memberDns: t.Array(t.String())
+    })
+  })
+
+  // ── Delete group ──
+  .post('/groups/delete', async ({ body }) => {
+    try {
+      const result = await ldapService.deleteGroup(body.serverId, body.groupCn);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      groupCn: t.String()
+    })
   });

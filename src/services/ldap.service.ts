@@ -579,6 +579,15 @@ export async function createSingleUser(
 
     await client.add(userDn, attributes);
 
+    // Auto-add user to corresponding group in ou=Groups (best-effort)
+    if (data.activityName) {
+      const groupCn = `${data.activityName}${data.activityYearInstance || ''}`;
+      const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+      try {
+        await client.modify(groupDn, [{ operation: 'add', modification: { member: userDn } }]);
+      } catch { /* group may not exist yet or user already a member */ }
+    }
+
     return {
       success: true,
       message: `สร้างบัญชี ${data.uid} (${activityLabel}) สำเร็จ`,
@@ -769,4 +778,404 @@ async function ensureSubOUExists(client: Client, parentOu: string, subOu: string
       await client.add(subOuDn, { objectClass: ['organizationalUnit'], ou: subOu });
     } catch { /* OU might already exist */ }
   }
+}
+
+async function ensureBaseEventsOU(client: Client, server: LdapServerConfig) {
+  const eventsDn = `ou=Events,${server.baseDn}`;
+  try {
+    await client.search(eventsDn, { scope: 'base', filter: '(objectClass=organizationalUnit)' });
+  } catch {
+    try {
+      await client.add(eventsDn, { objectClass: ['organizationalUnit'], ou: 'Events' });
+    } catch { /* already exists */ }
+  }
+}
+
+async function ensureGroupsOU(client: Client, server: LdapServerConfig) {
+  const groupsDn = `ou=Groups,${server.baseDn}`;
+  try {
+    await client.search(groupsDn, { scope: 'base', filter: '(objectClass=organizationalUnit)' });
+  } catch {
+    try {
+      await client.add(groupsDn, { objectClass: ['organizationalUnit'], ou: 'Groups' });
+    } catch { /* already exists */ }
+  }
+}
+
+async function createGroupForEvent(client: Client, server: LdapServerConfig, eventName: string, eventNumber: string) {
+  await ensureGroupsOU(client, server);
+  const groupCn = `${eventName}${eventNumber}`;
+  const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+  try {
+    // groupOfNames requires at least one member; use bindDn as placeholder
+    await client.add(groupDn, {
+      objectClass: ['groupOfNames'],
+      cn: groupCn,
+      member: server.bindDn
+    });
+  } catch (e: any) {
+    if (!e.message?.includes('Already Exists') && !e.message?.toLowerCase().includes('already exists') && !e.message?.includes('68')) {
+      throw e;
+    }
+  }
+}
+
+// ── Recursive OU Delete Helper ──
+
+/** Delete all direct children (users/entries) of an OU, then delete the OU itself */
+async function deleteOUContentsAndSelf(client: Client, ouDn: string) {
+  // Search all direct children
+  let children: any[] = [];
+  try {
+    const res = await client.search(ouDn, { scope: 'one', filter: '(objectClass=*)', attributes: ['dn'] });
+    children = res.searchEntries;
+  } catch { return; }
+
+  for (const child of children) {
+    // Recurse if child is an OU, otherwise delete directly
+    const childDn = child.dn;
+    const isOU = childDn.toLowerCase().startsWith('ou=');
+    if (isOU) {
+      await deleteOUContentsAndSelf(client, childDn);
+    } else {
+      try { await client.del(childDn); } catch { /* ignore */ }
+    }
+  }
+
+  // Delete the OU itself
+  try { await client.del(ouDn); } catch { /* ignore */ }
+}
+
+// ── Events Public API ──
+
+/** Get all events and their event numbers from ou=Events */
+export async function getEvents(serverId: string): Promise<{ name: string; eventNumbers: string[] }[]> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
+
+  return withLdapClient(server, async (client) => {
+    const eventsDn = `ou=Events,${server.baseDn}`;
+
+    let eventsResult;
+    try {
+      eventsResult = await client.search(eventsDn, {
+        scope: 'one',
+        filter: '(objectClass=organizationalUnit)',
+        attributes: ['ou']
+      });
+    } catch {
+      return [];
+    }
+
+    const events: { name: string; eventNumbers: string[] }[] = [];
+    for (const entry of eventsResult.searchEntries) {
+      const eventName = String(entry.ou || '');
+      if (!eventName) continue;
+      const eventDn = `ou=${eventName},${eventsDn}`;
+      try {
+        const numbersResult = await client.search(eventDn, {
+          scope: 'one',
+          filter: '(objectClass=organizationalUnit)',
+          attributes: ['ou']
+        });
+        const eventNumbers = numbersResult.searchEntries.map(e => String(e.ou || '')).filter(Boolean);
+        events.push({ name: eventName, eventNumbers });
+      } catch {
+        events.push({ name: eventName, eventNumbers: [] });
+      }
+    }
+    return events;
+  });
+}
+
+/** Create a new event OU (and optionally event number + group) */
+export async function createEvent(
+  serverId: string,
+  eventName: string,
+  eventNumber?: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
+
+  return withLdapClient(server, async (client) => {
+    await ensureBaseEventsOU(client, server);
+
+    const eventOuDn = `ou=${eventName},ou=Events,${server.baseDn}`;
+    try {
+      await client.add(eventOuDn, { objectClass: ['organizationalUnit'], ou: eventName });
+    } catch (e: any) {
+      if (!e.message?.includes('68') && !e.message?.toLowerCase().includes('already exists')) throw e;
+    }
+
+    if (eventNumber) {
+      const numberOuDn = `ou=${eventNumber},ou=${eventName},ou=Events,${server.baseDn}`;
+      try {
+        await client.add(numberOuDn, { objectClass: ['organizationalUnit'], ou: eventNumber });
+      } catch (e: any) {
+        if (!e.message?.includes('68') && !e.message?.toLowerCase().includes('already exists')) throw e;
+      }
+      await createGroupForEvent(client, server, eventName, eventNumber);
+    }
+
+    return {
+      success: true,
+      message: eventNumber
+        ? `สร้าง Event "${eventName}" ครั้งที่ "${eventNumber}" สำเร็จ`
+        : `สร้าง Event "${eventName}" สำเร็จ`
+    };
+  });
+}
+
+/** Add a new event number under an existing event */
+export async function createEventNumber(
+  serverId: string,
+  eventName: string,
+  eventNumber: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
+
+  return withLdapClient(server, async (client) => {
+    const numberOuDn = `ou=${eventNumber},ou=${eventName},ou=Events,${server.baseDn}`;
+    try {
+      await client.add(numberOuDn, { objectClass: ['organizationalUnit'], ou: eventNumber });
+    } catch (e: any) {
+      if (!e.message?.includes('68') && !e.message?.toLowerCase().includes('already exists')) throw e;
+    }
+    await createGroupForEvent(client, server, eventName, eventNumber);
+    return { success: true, message: `สร้าง Event Number "${eventNumber}" ใน "${eventName}" สำเร็จ` };
+  });
+}
+
+/** Rename an event OU and all its associated groups */
+export async function renameEvent(
+  serverId: string,
+  oldName: string,
+  newName: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
+
+  return withLdapClient(server, async (client) => {
+    const eventsDn = `ou=Events,${server.baseDn}`;
+    const oldOuDn = `ou=${oldName},${eventsDn}`;
+    const newOuDn = `ou=${newName},${eventsDn}`;
+
+    // Rename the OU (modifyDN handles all children automatically)
+    await client.modifyDN(oldOuDn, newOuDn);
+
+    // Rename all associated groups in ou=Groups
+    const groupsDn = `ou=Groups,${server.baseDn}`;
+    try {
+      const groupsResult = await client.search(groupsDn, {
+        scope: 'one',
+        filter: `(cn=${oldName}*)`,
+        attributes: ['cn']
+      });
+      for (const entry of groupsResult.searchEntries) {
+        const oldCn = String(entry.cn || '');
+        if (!oldCn.startsWith(oldName)) continue;
+        const suffix = oldCn.slice(oldName.length);
+        const newCn = `${newName}${suffix}`;
+        try {
+          await client.modifyDN(`cn=${oldCn},${groupsDn}`, `cn=${newCn},${groupsDn}`);
+        } catch { /* ignore group rename errors */ }
+      }
+    } catch { /* ignore if no groups */ }
+
+    return { success: true, message: `เปลี่ยนชื่อ Event "${oldName}" เป็น "${newName}" สำเร็จ` };
+  });
+}
+
+/** Rename an event number sub-OU and its associated group */
+export async function renameEventNumber(
+  serverId: string,
+  eventName: string,
+  oldNumber: string,
+  newNumber: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
+
+  return withLdapClient(server, async (client) => {
+    const eventsDn = `ou=Events,${server.baseDn}`;
+    const oldOuDn = `ou=${oldNumber},ou=${eventName},${eventsDn}`;
+    const newOuDn = `ou=${newNumber},ou=${eventName},${eventsDn}`;
+
+    await client.modifyDN(oldOuDn, newOuDn);
+
+    // Rename the associated group
+    const groupsDn = `ou=Groups,${server.baseDn}`;
+    const oldGroupCn = `${eventName}${oldNumber}`;
+    const newGroupCn = `${eventName}${newNumber}`;
+    try {
+      await client.modifyDN(`cn=${oldGroupCn},${groupsDn}`, `cn=${newGroupCn},${groupsDn}`);
+    } catch { /* group may not exist */ }
+
+    return { success: true, message: `เปลี่ยนครั้งที่ "${oldNumber}" เป็น "${newNumber}" สำเร็จ` };
+  });
+}
+
+/** Delete an entire event OU (all sub-OUs, all users) and associated groups */
+export async function deleteEvent(
+  serverId: string,
+  eventName: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
+
+  return withLdapClient(server, async (client) => {
+    const eventOuDn = `ou=${eventName},ou=Events,${server.baseDn}`;
+
+    // Recursively delete all contents and the OU itself
+    await deleteOUContentsAndSelf(client, eventOuDn);
+
+    // Delete all associated groups (cn starts with eventName)
+    const groupsDn = `ou=Groups,${server.baseDn}`;
+    try {
+      const groupsResult = await client.search(groupsDn, {
+        scope: 'one',
+        filter: `(cn=${eventName}*)`,
+        attributes: ['cn']
+      });
+      for (const entry of groupsResult.searchEntries) {
+        const cn = String(entry.cn || '');
+        if (!cn.startsWith(eventName)) continue;
+        try { await client.del(`cn=${cn},${groupsDn}`); } catch { /* ignore */ }
+      }
+    } catch { /* ignore if groups OU missing */ }
+
+    return { success: true, message: `ลบ Event "${eventName}" และข้อมูลที่เกี่ยวข้องทั้งหมดสำเร็จ` };
+  });
+}
+
+/** Delete an event number sub-OU (all users inside) and its associated group */
+export async function deleteEventNumber(
+  serverId: string,
+  eventName: string,
+  eventNumber: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
+
+  return withLdapClient(server, async (client) => {
+    const numberOuDn = `ou=${eventNumber},ou=${eventName},ou=Events,${server.baseDn}`;
+
+    // Delete all users in this OU, then the OU itself
+    await deleteOUContentsAndSelf(client, numberOuDn);
+
+    // Delete the associated group
+    const groupCn = `${eventName}${eventNumber}`;
+    const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+    try { await client.del(groupDn); } catch { /* group may not exist */ }
+
+    return { success: true, message: `ลบ Event Number "${eventNumber}" ใน "${eventName}" และข้อมูลที่เกี่ยวข้องสำเร็จ` };
+  });
+}
+
+// ── Groups Public API ──
+
+/** Get all groups under ou=Groups */
+export async function getGroups(serverId: string): Promise<{ cn: string; dn: string; memberCount: number; members: string[] }[]> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'openldap') throw new Error('Groups are only supported on OpenLDAP servers');
+
+  return withLdapClient(server, async (client) => {
+    await ensureGroupsOU(client, server);
+    const groupsDn = `ou=Groups,${server.baseDn}`;
+
+    let result;
+    try {
+      result = await client.search(groupsDn, {
+        scope: 'one',
+        filter: '(objectClass=groupOfNames)',
+        attributes: ['cn', 'member']
+      });
+    } catch {
+      return [];
+    }
+
+    return result.searchEntries.map(entry => {
+      const raw = Array.isArray(entry.member)
+        ? entry.member.map(String)
+        : entry.member ? [String(entry.member)] : [];
+      // Only show actual user members (uid= DNs), filter out placeholder bindDn
+      const members = raw.filter(m => m.toLowerCase().startsWith('uid='));
+      return {
+        cn: String(entry.cn || ''),
+        dn: entry.dn,
+        memberCount: members.length,
+        members
+      };
+    });
+  });
+}
+
+/** Add members (by DN) to a group */
+export async function addMembersToGroup(
+  serverId: string,
+  groupCn: string,
+  memberDns: string[]
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  return withLdapClient(server, async (client) => {
+    const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+    for (const memberDn of memberDns) {
+      try {
+        await client.modify(groupDn, [{ operation: 'add', modification: { member: memberDn } }]);
+      } catch (e: any) {
+        // Ignore "already exists" / type 20 errors
+        if (!e.message?.includes('20') && !e.message?.toLowerCase().includes('already')) throw e;
+      }
+    }
+    return { success: true, message: `เพิ่มสมาชิก ${memberDns.length} คน สำเร็จ` };
+  });
+}
+
+/** Remove members (by DN) from a group */
+export async function removeMembersFromGroup(
+  serverId: string,
+  groupCn: string,
+  memberDns: string[]
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  return withLdapClient(server, async (client) => {
+    const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+    for (const memberDn of memberDns) {
+      try {
+        await client.modify(groupDn, [{ operation: 'delete', modification: { member: memberDn } }]);
+      } catch (e: any) {
+        // Ignore "no such attribute" / type 16 errors
+        if (!e.message?.includes('16') && !e.message?.toLowerCase().includes('no such')) throw e;
+      }
+    }
+    return { success: true, message: `ลบสมาชิก ${memberDns.length} คน สำเร็จ` };
+  });
+}
+
+/** Delete a group */
+export async function deleteGroup(
+  serverId: string,
+  groupCn: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  return withLdapClient(server, async (client) => {
+    const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+    await client.del(groupDn);
+    return { success: true, message: `ลบกลุ่ม ${groupCn} สำเร็จ` };
+  });
 }

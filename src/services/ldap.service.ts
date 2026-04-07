@@ -726,6 +726,38 @@ export async function updateUser(
   });
 }
 
+/**
+ * Change password for an Active Directory user via unicodePwd.
+ * Requires the LDAP connection to be over LDAPS (ldaps://) for AD to accept the operation.
+ */
+export async function changeAdPassword(
+  serverId: string,
+  uid: string,
+  newPassword: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'ad') throw new Error('การเปลี่ยนรหัสผ่านผ่าน API นี้รองรับเฉพาะ Active Directory');
+
+  return withLdapClient(server, async (client) => {
+    const result = await client.search(server.baseDn, {
+      scope: 'sub',
+      filter: `(sAMAccountName=${uid})`,
+      attributes: ['dn']
+    });
+    if (result.searchEntries.length === 0) throw new Error(`ไม่พบผู้ใช้: ${uid}`);
+    const userDn = result.searchEntries[0].dn;
+
+    // AD requires password encoded as UTF-16LE wrapped in double quotes
+    const encodedPassword = Buffer.from(`"${newPassword}"`, 'utf16le');
+    await client.modify(userDn, [
+      { operation: 'replace', modification: { unicodePwd: encodedPassword as any } }
+    ]);
+
+    return { success: true, message: `เปลี่ยนรหัสผ่านของ ${uid} สำเร็จ` };
+  });
+}
+
 /** Delete an LDAP user */
 export async function deleteUser(serverId: string, uid: string): Promise<LdapOperationResult> {
   const server = getServerById(serverId);

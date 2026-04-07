@@ -181,6 +181,22 @@ export const ldapRoutes = new Elysia({ prefix: '/admin/ldap' })
     })
   })
 
+  // ── Change AD password ──
+  .post('/change-password', async ({ body }) => {
+    try {
+      const result = await ldapService.changeAdPassword(body.serverId, body.uid, body.newPassword);
+      return result;
+    } catch (err: any) {
+      return { success: false, message: err.message };
+    }
+  }, {
+    body: t.Object({
+      serverId: t.String(),
+      uid: t.String(),
+      newPassword: t.String()
+    })
+  })
+
   // ── Delete user ──
   .post('/delete', async ({ body }) => {
     try {

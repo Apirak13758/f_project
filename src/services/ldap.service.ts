@@ -322,7 +322,8 @@ export async function getUsers(serverId: string): Promise<ProcessedLdapUser[]> {
       const result = await client.search(searchDn, {
         scope: 'sub',
         filter: '(objectClass=inetOrgPerson)',
-        attributes: ['uid', 'cn', 'sn', 'givenName', 'displayName', 'mail', 'dn', 'shadowExpire']
+        attributes: ['uid', 'cn', 'sn', 'givenName', 'displayName', 'mail', 'dn', 'shadowExpire'],
+        paged: { pageSize: 500 }   // same paging control as the AD branch
       });
 
       return result.searchEntries.map(entry => {

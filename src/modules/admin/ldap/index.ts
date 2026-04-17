@@ -1,0 +1,242 @@
+import { Elysia, status } from 'elysia';
+import { authMacro } from '../../../guards/auth.macro';
+import { LdapAdminModel } from './model';
+import { LdapAdminService } from './service';
+
+export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
+  .use(authMacro)
+  .use(LdapAdminModel)
+  // All routes inside this guard require a valid JWT + ADMIN role
+  .guard({ isAuth: true, requireRole: 'ADMIN' }, (app) => app
+
+    // ── Server management ──
+
+    .get('/servers', () => ({
+      success: true,
+      servers: LdapAdminService.getServers()
+    }))
+
+    .get('/server-status/:serverId', async ({ params }) => {
+      try {
+        const s = await LdapAdminService.getServerStatus(params.serverId);
+        return { success: true, status: s };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    })
+
+    // ── User read operations ──
+
+    .get('/users/:serverId', async ({ params }) => {
+      try {
+        const users = await LdapAdminService.getUsers(params.serverId);
+        return { success: true, users };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err), users: [] });
+      }
+    })
+
+    .get('/user/:serverId/:uid', async ({ params }) => {
+      try {
+        const [user, accountStatus] = await Promise.all([
+          LdapAdminService.getUserByUid(params.serverId, params.uid),
+          LdapAdminService.getAccountStatus(params.serverId, params.uid)
+        ]);
+        if (!user) return status(404, { success: false, message: 'ไม่พบผู้ใช้งาน' });
+        return { success: true, user, accountStatus };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    })
+
+    .get('/account-status/:serverId/:uid', async ({ params }) => {
+      try {
+        const s = await LdapAdminService.getAccountStatus(params.serverId, params.uid);
+        if (!s) return status(404, { success: false, message: 'ไม่พบผู้ใช้งาน' });
+        return { success: true, status: s };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    })
+
+    // ── Account actions ──
+
+    .post('/account-action', async ({ body }) => {
+      try {
+        return await LdapAdminService.updateAccountStatus(body.serverId, body.uid, body.action);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.AccountAction' })
+
+    // ── User write operations ──
+
+    .post('/create/single', async ({ body }) => {
+      try {
+        return await LdapAdminService.createSingleUser(body.serverId, {
+          uid:                  body.uid,
+          cn:                   body.cn,
+          sn:                   body.sn,
+          givenName:            body.givenName,
+          displayName:          body.displayName,
+          mail:                 body.mail,
+          password:             body.password,
+          activityName:         body.activityName,
+          activityYearInstance: body.activityYearInstance,
+          expireDate:           body.expireDate
+        });
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.CreateSingleUser' })
+
+    .post('/create/multiple', async ({ body }) => {
+      try {
+        return await LdapAdminService.createMultipleUsers(
+          body.serverId,
+          body.users,
+          body.activityName,
+          body.activityYearInstance ?? '',
+          body.defaultExpireDate,
+          body.generateMissingPasswords ?? false
+        );
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.CreateMultipleUsers' })
+
+    .post('/update', async ({ body }) => {
+      try {
+        return await LdapAdminService.updateUser(body.serverId, {
+          uid:               body.uid,
+          cn:                body.cn,
+          sn:                body.sn,
+          displayName:       body.displayName,
+          mail:              body.mail,
+          expireDate:        body.expireDate,
+          passwordResetType: body.passwordResetType,
+          newPassword:       body.newPassword
+        });
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.UpdateUser' })
+
+    .post('/change-password', async ({ body }) => {
+      try {
+        return await LdapAdminService.changeAdPassword(body.serverId, body.uid, body.newPassword);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.ChangePassword' })
+
+    .post('/delete', async ({ body }) => {
+      try {
+        if (body.uid !== body.confirmUid)
+          return status(400, { success: false, message: 'UID ที่กรอกไม่ตรงกัน' });
+        return await LdapAdminService.deleteUser(body.serverId, body.uid);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.DeleteUser' })
+
+    // ── Event management ──
+
+    .get('/events/:serverId', async ({ params }) => {
+      try {
+        const events = await LdapAdminService.getEvents(params.serverId);
+        return { success: true, events };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err), events: [] });
+      }
+    })
+
+    .post('/events/create', async ({ body }) => {
+      try {
+        return await LdapAdminService.createEvent(body.serverId, body.eventName, body.eventNumber);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.CreateEvent' })
+
+    .post('/events/rename', async ({ body }) => {
+      try {
+        return await LdapAdminService.renameEvent(body.serverId, body.oldName, body.newName);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.RenameEvent' })
+
+    .post('/events/rename-number', async ({ body }) => {
+      try {
+        return await LdapAdminService.renameEventNumber(
+          body.serverId, body.eventName, body.oldNumber, body.newNumber
+        );
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.RenameEventNumber' })
+
+    .post('/events/delete', async ({ body }) => {
+      try {
+        return await LdapAdminService.deleteEvent(body.serverId, body.eventName);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.DeleteEvent' })
+
+    .post('/events/delete-number', async ({ body }) => {
+      try {
+        return await LdapAdminService.deleteEventNumber(
+          body.serverId, body.eventName, body.eventNumber
+        );
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.EventNumber' })
+
+    .post('/events/add-number', async ({ body }) => {
+      try {
+        return await LdapAdminService.createEventNumber(
+          body.serverId, body.eventName, body.eventNumber
+        );
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.EventNumber' })
+
+    // ── Group management ──
+
+    .get('/groups/:serverId', async ({ params }) => {
+      try {
+        const groups = await LdapAdminService.getGroups(params.serverId);
+        return { success: true, groups };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err), groups: [] });
+      }
+    })
+
+    .post('/groups/add-members', async ({ body }) => {
+      try {
+        return await LdapAdminService.addMembersToGroup(body.serverId, body.groupCn, body.memberDns);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.GroupMembers' })
+
+    .post('/groups/remove-members', async ({ body }) => {
+      try {
+        return await LdapAdminService.removeMembersFromGroup(body.serverId, body.groupCn, body.memberDns);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.GroupMembers' })
+
+    .post('/groups/delete', async ({ body }) => {
+      try {
+        return await LdapAdminService.deleteGroup(body.serverId, body.groupCn);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.DeleteGroup' })
+  );

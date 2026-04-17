@@ -1,0 +1,130 @@
+import * as ldapService from '../../../services/ldap.service';
+import type { CreateLdapUserRequest, UpdateLdapUserRequest, ProcessedLdapUser } from '../../../models/ldap.model';
+
+// ── Simple TTL Map cache for the user list ──────────────────────────────────
+// LDAP user fetches are expensive (full directory scan). Cache for 5 minutes
+// per server. All write operations call invalidateUserCache() to bust it.
+const USER_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+const userCache = new Map<string, { data: ProcessedLdapUser[]; expiresAt: number }>();
+
+/**
+ * LDAP admin service — thin typed delegation layer over ldap.service.ts.
+ * Abstract class with static methods: no HTTP coupling, preserves all original logic.
+ *
+ * getUsers() is wrapped with a TTL map cache to avoid hammering the directory
+ * on every page load. All mutating operations invalidate the cache for their
+ * serverId so the next read returns fresh data.
+ */
+export abstract class LdapAdminService {
+
+  // ── Server management ──
+  static getServers()                           { return ldapService.getServers(); }
+  static getServerStatus(serverId: string)      { return ldapService.getServerStatus(serverId); }
+
+  // ── User read operations (TTL map cache) ──
+
+  static async getUsers(serverId: string): Promise<ProcessedLdapUser[]> {
+    const hit = userCache.get(serverId);
+    if (hit && Date.now() < hit.expiresAt) return hit.data;
+
+    const data = await ldapService.getUsers(serverId);
+    userCache.set(serverId, { data, expiresAt: Date.now() + USER_CACHE_TTL });
+    return data;
+  }
+
+  /** Evict cache for one server — called after any write that changes the user list. */
+  static invalidateUserCache(serverId: string) {
+    userCache.delete(serverId);
+  }
+
+  static getUserByUid(serverId: string, uid: string) {
+    return ldapService.getUserByUid(serverId, uid);
+  }
+  static getAccountStatus(serverId: string, uid: string) {
+    return ldapService.getAccountStatus(serverId, uid);
+  }
+
+  // ── Account actions (no cache invalidation — doesn't change user list shape) ──
+  static updateAccountStatus(
+    serverId: string,
+    uid: string,
+    action: 'enable' | 'disable' | 'unlock'
+  ) {
+    return ldapService.updateAccountStatus(serverId, uid, action);
+  }
+
+  // ── User write operations (all invalidate the user cache) ──
+
+  static async createSingleUser(serverId: string, data: CreateLdapUserRequest) {
+    const result = await ldapService.createSingleUser(serverId, data);
+    LdapAdminService.invalidateUserCache(serverId);
+    return result;
+  }
+
+  static async createMultipleUsers(
+    serverId: string,
+    users: CreateLdapUserRequest[],
+    activityName: string,
+    activityYearInstance: string,
+    defaultExpireDate: string,
+    generateMissingPasswords: boolean
+  ) {
+    const result = await ldapService.createMultipleUsers(
+      serverId, users, activityName, activityYearInstance,
+      defaultExpireDate, generateMissingPasswords
+    );
+    LdapAdminService.invalidateUserCache(serverId);
+    return result;
+  }
+
+  static async updateUser(serverId: string, data: UpdateLdapUserRequest) {
+    const result = await ldapService.updateUser(serverId, data);
+    LdapAdminService.invalidateUserCache(serverId);
+    return result;
+  }
+
+  static changeAdPassword(serverId: string, uid: string, newPassword: string) {
+    // Password change doesn't add/remove users — no cache invalidation needed
+    return ldapService.changeAdPassword(serverId, uid, newPassword);
+  }
+
+  static async deleteUser(serverId: string, uid: string) {
+    const result = await ldapService.deleteUser(serverId, uid);
+    LdapAdminService.invalidateUserCache(serverId);
+    return result;
+  }
+
+  // ── Event management (events don't appear in user list cache) ──
+  static getEvents(serverId: string)            { return ldapService.getEvents(serverId); }
+  static createEvent(serverId: string, eventName: string, eventNumber?: string) {
+    return ldapService.createEvent(serverId, eventName, eventNumber);
+  }
+  static renameEvent(serverId: string, oldName: string, newName: string) {
+    return ldapService.renameEvent(serverId, oldName, newName);
+  }
+  static renameEventNumber(serverId: string, eventName: string, oldNumber: string, newNumber: string) {
+    return ldapService.renameEventNumber(serverId, eventName, oldNumber, newNumber);
+  }
+  static deleteEvent(serverId: string, eventName: string) {
+    return ldapService.deleteEvent(serverId, eventName);
+  }
+  static deleteEventNumber(serverId: string, eventName: string, eventNumber: string) {
+    return ldapService.deleteEventNumber(serverId, eventName, eventNumber);
+  }
+  static createEventNumber(serverId: string, eventName: string, eventNumber: string) {
+    return ldapService.createEventNumber(serverId, eventName, eventNumber);
+  }
+
+  // ── Group management ──
+  static getGroups(serverId: string)            { return ldapService.getGroups(serverId); }
+  static addMembersToGroup(serverId: string, groupCn: string, memberDns: string[]) {
+    return ldapService.addMembersToGroup(serverId, groupCn, memberDns);
+  }
+  static removeMembersFromGroup(serverId: string, groupCn: string, memberDns: string[]) {
+    return ldapService.removeMembersFromGroup(serverId, groupCn, memberDns);
+  }
+  static deleteGroup(serverId: string, groupCn: string) {
+    return ldapService.deleteGroup(serverId, groupCn);
+  }
+}

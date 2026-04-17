@@ -1,73 +1,44 @@
-import { Elysia, t } from "elysia";
+import { Elysia } from "elysia";
 import { cors } from '@elysiajs/cors';
-import { jwt } from '@elysiajs/jwt';
-import { authenticateUser, searchADUsers } from './services/auth';
+import { dts } from 'elysia-remote-dts'
+import { ip } from "elysia-ip";
 
-// Route imports (1 prefix = 1 file)
-import { ldapRoutes } from './routes/admin/ldap.routes';
-import { usersRoutes } from './routes/admin/users.routes';
+// Modules (3-file pattern: controller / service / model)
+import { authModule } from './modules/auth';
+import { usersModule } from './modules/users';
+import { ldapAdminModule } from './modules/admin/ldap';
+import { adminUsersModule } from './modules/admin/users';
+
+const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
 
 const app = new Elysia()
-  .use(cors())
-  .use(
-    jwt({
-        name: 'jwt',
-        secret: process.env.JWT_SECRET!
-    })
-  )
+  .use(cors({
+    origin: FRONTEND_ORIGIN,   // explicit origin required when credentials: true
+    credentials: true,          // allow cookies / Authorization headers in browser requests
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  }))
+  .use(process.env.NODE_ENV !== 'production' ? dts('./src/index.ts', {
+    compilerOptions: {
+      strict: false,
+      noEmitOnError: false
+    },
+    resolve: true   // inline all external types so frontend src/server.ts is self-contained
+  }) : (app: Elysia) => app)
+  .use(ip({ headersOnly: true }))
   .get("/", () => "Hello from SupportHub Elysia Backend!")
 
-  // ── Auth Routes (/auth) ──
-  .group('/auth', (app) => 
-    app.post('/login', async ({ body, jwt, set, server, request }) => {
-        try {
-            const ipAddress = server?.requestIP(request)?.address || '';
-            const { username, password } = body;
-            
-            const userPayload = await authenticateUser(username, password, ipAddress);
-            
-            // Generate JWT (8 hours expiry)
-            const token = await jwt.sign({
-                ...userPayload,
-                exp: Math.floor(Date.now() / 1000) + 8 * 3600
-            });
-            
-            return {
-                success: true,
-                accessToken: token,
-                user: userPayload
-            };
-        } catch (error: any) {
-            set.status = 401;
-            return {
-                success: false,
-                message: error.message || 'Invalid Username or Password'
-            };
-        }
-    }, {
-        body: t.Object({
-            username: t.String(),
-            password: t.String()
-        })
-    })
-  )
+  // ── Feature modules ──
+  .use(authModule)          // POST /auth/login
+  .use(usersModule)         // GET  /users/search
+  .use(ldapAdminModule)     // /admin/ldap/* (protected: ADMIN only)
+  .use(adminUsersModule)    // /admin/users/* (protected: ADMIN only)
 
-  // ── Users Search Routes (/users) ──
-  .group('/users', (app) =>
-    app.get('/search', async ({ query }) => {
-        const q = (query.q as string) || '';
-        if (q.length < 2) return { results: [] };
-        
-        const results = await searchADUsers(q);
-        return { results };
-    })
-  )
-
-  // ── Admin Routes (1 prefix = 1 file) ──
-  .use(ldapRoutes)     // /admin/ldap/*
-  .use(usersRoutes)    // /admin/users/*
   .listen(3000);
 
 console.log(
   `🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port}`
 );
+
+// Export App type for Eden Treaty (consumed by frontend via elysia-remote-dts curl workflow)
+export type App = typeof app;

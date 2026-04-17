@@ -6,10 +6,13 @@
     "dev": "bun run --watch src/index.ts"
   },
   "dependencies": {
+    "@elysiajs/bearer": "^1.4.3",
     "@elysiajs/cors": "^1.4.1",
     "@elysiajs/jwt": "^1.4.1",
     "drizzle-orm": "^0.45.2",
     "elysia": "latest",
+    "elysia-ip": "^1.0.10",
+    "elysia-remote-dts": "^1.0.3",
     "ldapts": "^8.1.7",
     "mysql2": "^3.20.0",
     "postgres": "^3.4.8"

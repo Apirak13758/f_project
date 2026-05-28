@@ -127,4 +127,8 @@ export abstract class LdapAdminService {
   static deleteGroup(serverId: string, groupCn: string) {
     return ldapService.deleteGroup(serverId, groupCn);
   }
+
+  static testLogin(serverId: string, username: string, password: string) {
+    return ldapService.testLogin(serverId, username, password);
+  }
 }

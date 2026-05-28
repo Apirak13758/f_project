@@ -144,6 +144,14 @@ export const DeleteGroupBody = t.Object({
 });
 export type DeleteGroupBody = typeof DeleteGroupBody.static;
 
+// POST /test-login
+export const TestLoginBody = t.Object({
+  ...ServerIdBody,
+  username: t.String(),
+  password: t.String()
+});
+export type TestLoginBody = typeof TestLoginBody.static;
+
 // ── Named model registration ──
 
 export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
@@ -160,7 +168,8 @@ export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
     'ldap.DeleteEvent':         DeleteEventBody,
     'ldap.EventNumber':         EventNumberBody,
     'ldap.GroupMembers':        GroupMembersBody,
-    'ldap.DeleteGroup':         DeleteGroupBody
+    'ldap.DeleteGroup':         DeleteGroupBody,
+    'ldap.TestLogin':           TestLoginBody
   });
 
 // ── Re-export TypeScript interfaces from legacy model file ──

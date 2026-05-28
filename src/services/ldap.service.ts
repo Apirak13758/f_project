@@ -580,13 +580,22 @@ export async function createSingleUser(
 
     await client.add(userDn, attributes);
 
-    // Auto-add user to corresponding group in ou=Groups (best-effort)
+    // Auto-add user to corresponding group in ou=Groups
     if (data.activityName) {
       const groupCn = `${data.activityName}${data.activityYearInstance || ''}`;
       const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
       try {
+        // Ensure group exists before adding — createGroupForEvent is idempotent
+        if (data.activityYearInstance) {
+          await createGroupForEvent(client, server, data.activityName, data.activityYearInstance);
+        } else {
+          await ensureGroupsOU(client, server);
+          try {
+            await client.add(groupDn, { objectClass: ['groupOfNames'], cn: groupCn, member: server.bindDn });
+          } catch { /* already exists */ }
+        }
         await client.modify(groupDn, [{ operation: 'add', modification: { member: userDn } }]);
-      } catch { /* group may not exist yet or user already a member */ }
+      } catch { /* already a member */ }
     }
 
     return {
@@ -1196,6 +1205,127 @@ export async function removeMembersFromGroup(
     }
     return { success: true, message: `ลบสมาชิก ${memberDns.length} คน สำเร็จ` };
   });
+}
+
+// ── Test Login ──
+
+export interface TestLoginResult {
+  success: boolean;
+  message: string;
+  user?: Record<string, string | string[]>;
+  groups?: string[];
+  tree?: TreeNode[];
+}
+
+export interface TreeNode {
+  dn: string;
+  name: string;
+  type: 'ou' | 'group' | 'other';
+  children: TreeNode[];
+}
+
+async function buildLdapTree(client: Client, baseDn: string, depth: number, maxDepth: number): Promise<TreeNode[]> {
+  if (depth >= maxDepth) return [];
+  try {
+    const result = await client.search(baseDn, {
+      scope: 'one',
+      filter: '(|(objectClass=organizationalUnit)(objectClass=groupOfNames))',
+      attributes: ['ou', 'cn', 'objectClass']
+    });
+    const nodes: TreeNode[] = [];
+    for (const entry of result.searchEntries) {
+      const classes = (Array.isArray(entry.objectClass) ? entry.objectClass : [entry.objectClass]).map(String);
+      const isGroup = classes.includes('groupOfNames');
+      const node: TreeNode = {
+        dn: entry.dn,
+        name: String(isGroup ? entry.cn : entry.ou) || entry.dn.split(',')[0],
+        type: isGroup ? 'group' : 'ou',
+        children: isGroup ? [] : await buildLdapTree(client, entry.dn, depth + 1, maxDepth)
+      };
+      nodes.push(node);
+    }
+    return nodes;
+  } catch {
+    return [];
+  }
+}
+
+export async function testLogin(serverId: string, username: string, password: string): Promise<TestLoginResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  const adminClient = new Client({ url: server.url, connectTimeout: 10000 });
+  try {
+    await adminClient.bind(server.bindDn, server.bindPassword);
+
+    // Find user DN
+    const filter = server.directoryType === 'ad' ? `(sAMAccountName=${username})` : `(uid=${username})`;
+    const searchResult = await adminClient.search(server.baseDn, {
+      scope: 'sub',
+      filter,
+      attributes: ['*']
+    });
+
+    if (searchResult.searchEntries.length === 0) {
+      return { success: false, message: `ไม่พบผู้ใช้: ${username}` };
+    }
+
+    const entry = searchResult.searchEntries[0];
+    const userDn = entry.dn;
+
+    // Fetch groups
+    let groups: string[] = [];
+    if (server.directoryType === 'openldap') {
+      try {
+        const gr = await adminClient.search(`ou=Groups,${server.baseDn}`, {
+          scope: 'one',
+          filter: `(member=${userDn})`,
+          attributes: ['cn']
+        });
+        groups = gr.searchEntries.map(e => String(e.cn || ''));
+      } catch {}
+    } else {
+      const raw = entry.memberOf;
+      groups = Array.isArray(raw) ? raw.map(String) : raw ? [String(raw)] : [];
+    }
+
+    // Build tree (max depth 3)
+    const tree = await buildLdapTree(adminClient, server.baseDn, 0, 3);
+    await adminClient.unbind();
+
+    // Attempt user bind
+    const userClient = new Client({ url: server.url, connectTimeout: 10000 });
+    let loginSuccess = false;
+    let loginMessage = '';
+    try {
+      const bindDn = server.directoryType === 'ad'
+        ? `${username}@${server.baseDn.replace(/DC=/gi, '').replace(/,/g, '.').toLowerCase()}`
+        : userDn;
+      await userClient.bind(bindDn, password);
+      await userClient.unbind();
+      loginSuccess = true;
+      loginMessage = `เข้าสู่ระบบสำเร็จ: ${username}`;
+    } catch (e: any) {
+      loginMessage = `รหัสผ่านไม่ถูกต้อง`;
+    }
+
+    // Flatten entry to plain object (skip binary/buffer values)
+    const userObj: Record<string, string | string[]> = { dn: userDn };
+    for (const [key, val] of Object.entries(entry)) {
+      if (key === 'dn') continue;
+      if (Buffer.isBuffer(val)) continue;
+      if (Array.isArray(val)) {
+        userObj[key] = val.filter(v => !Buffer.isBuffer(v)).map(String);
+      } else {
+        userObj[key] = String(val ?? '');
+      }
+    }
+
+    return { success: loginSuccess, message: loginMessage, user: userObj, groups, tree };
+  } catch (err: any) {
+    try { await adminClient.unbind(); } catch {}
+    throw err;
+  }
 }
 
 /** Delete a group */

@@ -239,4 +239,12 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         return status(500, { success: false, message: String(err) });
       }
     }, { body: 'ldap.DeleteGroup' })
+
+    .post('/test-login', async ({ body }) => {
+      try {
+        return await LdapAdminService.testLogin(body.serverId, body.username, body.password);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.TestLogin' })
   );

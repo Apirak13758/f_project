@@ -26,7 +26,7 @@ const authentik = new AuthentikAuth({
   redirectUri:        process.env.OIDC_REDIRECT_URI!,
   sessionSecret:      process.env.SESSION_SECRET!,
   basePath:           '/sso',
-  postLoginRedirect:  '/auth/sso/complete',
+  postLoginRedirect:  process.env.BACKEND_ORIGIN + '/auth/sso/complete',
   postLogoutRedirect: (process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173') + '/auth/logout-complete',
   allowHttp:          true,
   prompt:             'consent',

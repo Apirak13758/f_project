@@ -131,4 +131,45 @@ export abstract class LdapAdminService {
   static testLogin(serverId: string, username: string, password: string) {
     return ldapService.testLogin(serverId, username, password);
   }
+
+  // ── Explorer ──
+
+  static browseTree(serverId: string) {
+    return ldapService.browseTree(serverId);
+  }
+
+  static getEntryAttributes(serverId: string, dn: string) {
+    return ldapService.getEntryAttributes(serverId, dn);
+  }
+
+  /** Apply the same field changes to multiple users. Invalidates cache on completion. */
+  static async bulkUpdateUsers(
+    serverId: string,
+    uids: string[],
+    changes: { cn?: string; sn?: string; givenName?: string; displayName?: string; mail?: string }
+  ): Promise<{ success: boolean; message: string; results: Array<{ uid: string; success: boolean; message: string }> }> {
+    const results: Array<{ uid: string; success: boolean; message: string }> = [];
+
+    for (const uid of uids) {
+      try {
+        const r = await ldapService.updateUser(serverId, { uid, ...changes });
+        results.push({ uid, success: r.success, message: r.message });
+      } catch (err: any) {
+        results.push({ uid, success: false, message: String(err?.message ?? err) });
+      }
+    }
+
+    LdapAdminService.invalidateUserCache(serverId);
+
+    const succeeded = results.filter(r => r.success).length;
+    const failed    = results.length - succeeded;
+
+    return {
+      success: failed === 0,
+      message: failed === 0
+        ? `อัปเดต ${uids.length} บัญชีสำเร็จ`
+        : `อัปเดตสำเร็จ ${succeeded}/${uids.length} (ล้มเหลว ${failed})`,
+      results
+    };
+  }
 }

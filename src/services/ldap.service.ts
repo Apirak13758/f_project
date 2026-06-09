@@ -1,4 +1,4 @@
-import { Client } from 'ldapts';
+import { Client, Change, Attribute } from 'ldapts';
 import type {
   LdapServerConfig,
   LdapUser,
@@ -29,11 +29,10 @@ const LDAP_SERVERS: LdapServerConfig[] = [
     id: 'identitium',
     name: 'Identitium (External)',
     description: 'เซิร์ฟเวอร์ LDAP สำหรับกิจกรรม (Events) และผู้ใช้ภายนอก',
-    url: process.env.LDAP_EXTERNAL_URL || 'identitium.it.kmitl.ac.th',
-    baseDn: process.env.LDAP_EXTERNAL_BASE_DN || 'DC=it,DC=kmitl,DC=ac,DC=th',
-    // Identitium uses same credentials as Nitrogen (internal) by default
-    bindDn: process.env.LDAP_EXTERNAL_BIND_DN || process.env.LDAP_BIND_DN || '',
-    bindPassword: process.env.LDAP_EXTERNAL_BIND_PASSWORD || process.env.LDAP_BIND_PASSWORD || '',
+    url: process.env.OPEN_LDAP_URL || 'identitium.it.kmitl.ac.th',
+    baseDn: process.env.OPEN_LDAP_BASE_DN || 'dc=it,dc=kmitl,dc=ac,dc=th',
+    bindDn: process.env.OPEN_LDAP_BIND_DN || '',
+    bindPassword: process.env.OPEN_LDAP_BIND_PASSWORD || '',
     type: 'external',
     usersOuBase: 'ou=Events',
     // Identitium is OpenLDAP — uses uid, objectClass=inetOrgPerson
@@ -59,6 +58,13 @@ async function withLdapClient<T>(
   } finally {
     try { await client.unbind(); } catch {}
   }
+}
+
+function mkChange(operation: 'add' | 'delete' | 'replace', type: string, values: string | string[]): Change {
+  return new Change({
+    operation,
+    modification: new Attribute({ type, values: Array.isArray(values) ? values : [values] })
+  });
 }
 
 function parseOUsFromDN(dn: string): { activity: string; round: string } {
@@ -218,6 +224,66 @@ function generateRandomPassword(length = 12): string {
 
   // Shuffle
   return password.split('').sort(() => Math.random() - 0.5).join('');
+}
+
+/** Map raw LDAP/network errors to Thai-language human-readable messages. Always appends original message. */
+export function ldapErrorMessage(err: unknown): string {
+  const msg = String((err as any)?.message ?? err ?? '');
+  if (msg.includes('ECONNREFUSED'))
+    return `ไม่สามารถเชื่อมต่อ LDAP Server ได้: ${msg}`;
+  if (msg.includes('ETIMEDOUT') || msg.toLowerCase().includes('timeout'))
+    return `การเชื่อมต่อ timeout — Server ไม่ตอบสนอง: ${msg}`;
+  if (msg.includes('ENOTFOUND'))
+    return `ไม่สามารถ resolve ชื่อ Server — ตรวจสอบ DNS: ${msg}`;
+  if (msg.includes('code: 49') || msg.toLowerCase().includes('invalid credentials'))
+    return `Bind credentials ไม่ถูกต้อง: ${msg}`;
+  if (msg.includes('code: 50') || msg.toLowerCase().includes('insufficient access'))
+    return `ไม่มีสิทธิ์แก้ไขข้อมูลนี้: ${msg}`;
+  if (msg.includes('code: 32') || msg.toLowerCase().includes('no such object'))
+    return `ไม่พบ entry ใน Directory: ${msg}`;
+  if (msg.includes('code: 19') || msg.toLowerCase().includes('constraint violation'))
+    return `ค่าไม่ถูกต้องตาม AD policy (เช่น password policy): ${msg}`;
+  return `เกิดข้อผิดพลาด LDAP: ${msg}`;
+}
+
+/** Return full OU/group tree from the server's baseDn (max depth 10). */
+export async function browseTree(serverId: string): Promise<TreeNode[]> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  return withLdapClient(server, async (client) => {
+    // WARNING: depth-10 walk issues sequential searches per OU; slow on large AD forests
+    return buildLdapTree(client, server.baseDn, 0, 10);
+  });
+}
+
+/** Return all non-binary attributes for any LDAP entry by its exact DN. */
+export async function getEntryAttributes(
+  serverId: string,
+  dn: string
+): Promise<Record<string, string | string[]>> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  return withLdapClient(server, async (client) => {
+    const result = await client.search(dn, {
+      scope: 'base',
+      filter: '(objectClass=*)',
+      attributes: ['*']
+    });
+    if (result.searchEntries.length === 0) throw new Error(`ไม่พบ entry: ${dn}`);
+    const entry = result.searchEntries[0];
+    const attrs: Record<string, string | string[]> = { dn: entry.dn };
+    for (const [key, val] of Object.entries(entry)) {
+      if (key === 'dn') continue;
+      if (Buffer.isBuffer(val)) continue;
+      if (Array.isArray(val)) {
+        const filtered = (val as any[]).filter(v => !Buffer.isBuffer(v)).map(String);
+        if (filtered.length > 0) attrs[key] = filtered;
+      } else {
+        attrs[key] = String(val ?? '');
+      }
+    }
+    return attrs;
+  });
 }
 
 // ── Public API ──
@@ -493,29 +559,27 @@ export async function updateAccountStatus(
     if (server.directoryType === 'ad') {
       const DISABLE_BIT = 2;
       const uac = parseInt(String(entry.userAccountControl || '512'));
-      const modifications: any[] = [];
+      const modifications: Change[] = [];
 
       if (action === 'enable') {
-        modifications.push({ operation: 'replace', modification: { userAccountControl: String(uac & ~DISABLE_BIT) } });
+        modifications.push(mkChange('replace', 'userAccountControl', String(uac & ~DISABLE_BIT)));
       } else if (action === 'disable') {
-        modifications.push({ operation: 'replace', modification: { userAccountControl: String(uac | DISABLE_BIT) } });
+        modifications.push(mkChange('replace', 'userAccountControl', String(uac | DISABLE_BIT)));
       } else if (action === 'unlock') {
-        modifications.push({ operation: 'replace', modification: { lockoutTime: '0' } });
+        modifications.push(mkChange('replace', 'lockoutTime', '0'));
       }
 
       await client.modify(userDn, modifications);
     } else {
       // OpenLDAP: use shadowExpire
       if (action === 'disable') {
-        await client.modify(userDn, [{ operation: 'replace', modification: { shadowExpire: '-1' } }]);
+        await client.modify(userDn, [mkChange('replace', 'shadowExpire', '-1')]);
       } else if (action === 'enable') {
-        // Set to far future (no effective expiry)
         const farFuture = Math.floor(new Date('2099-12-31').getTime() / (1000 * 60 * 60 * 24));
-        await client.modify(userDn, [{ operation: 'replace', modification: { shadowExpire: String(farFuture) } }]);
+        await client.modify(userDn, [mkChange('replace', 'shadowExpire', String(farFuture))]);
       } else if (action === 'unlock') {
-        // Basic OpenLDAP without ppolicy: re-enable via shadowExpire reset
         const farFuture = Math.floor(new Date('2099-12-31').getTime() / (1000 * 60 * 60 * 24));
-        await client.modify(userDn, [{ operation: 'replace', modification: { shadowExpire: String(farFuture) } }]);
+        await client.modify(userDn, [mkChange('replace', 'shadowExpire', String(farFuture))]);
       }
     }
 
@@ -584,18 +648,21 @@ export async function createSingleUser(
     if (data.activityName) {
       const groupCn = `${data.activityName}${data.activityYearInstance || ''}`;
       const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+      const placeholderMember = server.bindDn || `cn=admin,${server.baseDn}`;
+      if (data.activityYearInstance) {
+        await createGroupForEvent(client, server, data.activityName, data.activityYearInstance);
+      } else {
+        await ensureGroupsOU(client, server);
+        try {
+          await client.add(groupDn, { objectClass: ['groupOfNames'], cn: groupCn, member: placeholderMember });
+        } catch { /* already exists */ }
+      }
       try {
-        // Ensure group exists before adding — createGroupForEvent is idempotent
-        if (data.activityYearInstance) {
-          await createGroupForEvent(client, server, data.activityName, data.activityYearInstance);
-        } else {
-          await ensureGroupsOU(client, server);
-          try {
-            await client.add(groupDn, { objectClass: ['groupOfNames'], cn: groupCn, member: server.bindDn });
-          } catch { /* already exists */ }
-        }
-        await client.modify(groupDn, [{ operation: 'add', modification: { member: userDn } }]);
-      } catch { /* already a member */ }
+        await client.modify(groupDn, [mkChange('add', 'member', userDn)]);
+      } catch (e: any) {
+        // code 20 = "already exists" (member already in group) — safe to ignore
+        if (!e.message?.includes('20') && !e.message?.toLowerCase().includes('already')) throw e;
+      }
     }
 
     return {
@@ -674,65 +741,102 @@ export async function updateUser(
   const server = getServerById(serverId);
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);
 
-  if (server.directoryType === 'ad') {
-    throw new Error('ไม่สามารถแก้ไขผู้ใช้ Active Directory ผ่านทาง API นี้ได้');
-  }
-
   return withLdapClient(server, async (client) => {
-    const searchResult = await client.search(server.baseDn, {
-      scope: 'sub',
-      filter: `(uid=${data.uid})`,
-      attributes: ['dn']
-    });
+    if (server.directoryType === 'ad') {
+      // ── Active Directory ──
+      // Find user by sAMAccountName to get their current DN and cn
+      const searchResult = await client.search(server.baseDn, {
+        scope: 'sub',
+        filter: `(sAMAccountName=${data.uid})`,
+        attributes: ['dn', 'cn']
+      });
+      if (searchResult.searchEntries.length === 0)
+        throw new Error(`ไม่พบผู้ใช้: ${data.uid}`);
 
-    if (searchResult.searchEntries.length === 0) {
-      throw new Error(`ไม่พบผู้ใช้: ${data.uid}`);
-    }
+      const entry = searchResult.searchEntries[0];
+      let userDn = entry.dn;
+      const currentCn = String(entry.cn || '');
 
-    const userDn = searchResult.searchEntries[0].dn;
-    const modifications: any[] = [];
+      // cn is the RDN in AD — changing it requires modifyDN, not modify
+      if (data.cn !== undefined && data.cn !== currentCn) {
+        const parentDn = userDn.substring(userDn.indexOf(',') + 1);
+        if (/[,+="\\<>;]/.test(data.cn)) {
+          throw new Error(`CN มีอักขระที่ไม่อนุญาตใน DN: ${data.cn}`);
+        }
+        const newDn = `CN=${data.cn},${parentDn}`;
+        await client.modifyDN(userDn, newDn);
+        userDn = newDn;
+      }
 
-    if (data.cn) modifications.push({ operation: 'replace', modification: { cn: data.cn } });
-    if (data.sn) modifications.push({ operation: 'replace', modification: { sn: data.sn } });
-    if (data.displayName) modifications.push({ operation: 'replace', modification: { displayName: data.displayName } });
-    if (data.mail) modifications.push({ operation: 'replace', modification: { mail: data.mail } });
+      if (data.expireDate || data.passwordResetType) {
+        throw new Error('expireDate และ passwordResetType ไม่รองรับสำหรับ Active Directory ในเวอร์ชันนี้');
+      }
 
-    if (data.expireDate) {
-      const expDate = new Date(data.expireDate);
-      const shadowExpire = Math.floor(expDate.getTime() / (1000 * 60 * 60 * 24));
-      modifications.push({ operation: 'replace', modification: { shadowExpire: String(shadowExpire) } });
-    }
+      // All other editable attributes via regular modify
+      const modifications: Change[] = [];
+      if (data.sn          !== undefined) modifications.push(mkChange('replace', 'sn',          data.sn));
+      if (data.givenName   !== undefined) modifications.push(mkChange('replace', 'givenName',   data.givenName));
+      if (data.displayName !== undefined) modifications.push(mkChange('replace', 'displayName', data.displayName));
+      if (data.mail        !== undefined) modifications.push(mkChange('replace', 'mail',        data.mail));
 
-    let generatedPassword: string | undefined;
-    if (data.passwordResetType === 'manual' && data.newPassword) {
-      modifications.push({ operation: 'replace', modification: { userPassword: data.newPassword } });
-    } else if (data.passwordResetType === 'random') {
-      generatedPassword = generateRandomPassword();
-      modifications.push({ operation: 'replace', modification: { userPassword: generatedPassword } });
-    }
-
-    if (modifications.length > 0) {
-      try {
+      if (modifications.length > 0) {
         await client.modify(userDn, modifications);
-      } catch (err: any) {
-        if (err.message?.includes('shadowExpire') || err.message?.includes('objectClass')) {
-          const retryMods = modifications.filter(
-            (m: any) => !m.modification.shadowExpire
-          );
-          if (retryMods.length > 0) {
-            await client.modify(userDn, retryMods);
+      }
+
+      return { success: true, message: `อัปเดตข้อมูลผู้ใช้ ${data.uid} สำเร็จ` };
+
+    } else {
+      // ── OpenLDAP ──
+      const searchResult = await client.search(server.baseDn, {
+        scope: 'sub',
+        filter: `(uid=${data.uid})`,
+        attributes: ['dn']
+      });
+      if (searchResult.searchEntries.length === 0)
+        throw new Error(`ไม่พบผู้ใช้: ${data.uid}`);
+
+      const userDn = searchResult.searchEntries[0].dn;
+      const modifications: Change[] = [];
+
+      if (data.cn          !== undefined) modifications.push(mkChange('replace', 'cn',          data.cn));
+      if (data.sn          !== undefined) modifications.push(mkChange('replace', 'sn',          data.sn));
+      if (data.givenName   !== undefined) modifications.push(mkChange('replace', 'givenName',   data.givenName));
+      if (data.displayName !== undefined) modifications.push(mkChange('replace', 'displayName', data.displayName));
+      if (data.mail        !== undefined) modifications.push(mkChange('replace', 'mail',        data.mail));
+
+      if (data.expireDate) {
+        const expDate = new Date(data.expireDate);
+        const shadowExpire = Math.floor(expDate.getTime() / (1000 * 60 * 60 * 24));
+        modifications.push(mkChange('replace', 'shadowExpire', String(shadowExpire)));
+      }
+
+      let generatedPassword: string | undefined;
+      if (data.passwordResetType === 'manual' && data.newPassword) {
+        modifications.push(mkChange('replace', 'userPassword', data.newPassword));
+      } else if (data.passwordResetType === 'random') {
+        generatedPassword = generateRandomPassword();
+        modifications.push(mkChange('replace', 'userPassword', generatedPassword));
+      }
+
+      if (modifications.length > 0) {
+        try {
+          await client.modify(userDn, modifications);
+        } catch (err: any) {
+          if (err.message?.includes('shadowExpire') || err.message?.includes('objectClass')) {
+            const retryMods = modifications.filter(m => m.modification.type !== 'shadowExpire');
+            if (retryMods.length > 0) await client.modify(userDn, retryMods);
+          } else {
+            throw err;
           }
-        } else {
-          throw err;
         }
       }
-    }
 
-    return {
-      success: true,
-      message: `อัปเดตข้อมูลผู้ใช้ ${data.uid} สำเร็จ`,
-      generatedPassword
-    };
+      return {
+        success: true,
+        message: `อัปเดตข้อมูลผู้ใช้ ${data.uid} สำเร็จ`,
+        generatedPassword
+      };
+    }
   });
 }
 
@@ -761,7 +865,7 @@ export async function changeAdPassword(
     // AD requires password encoded as UTF-16LE wrapped in double quotes
     const encodedPassword = Buffer.from(`"${newPassword}"`, 'utf16le');
     await client.modify(userDn, [
-      { operation: 'replace', modification: { unicodePwd: encodedPassword as any } }
+      new Change({ operation: 'replace', modification: new Attribute({ type: 'unicodePwd', values: [encodedPassword] }) })
     ]);
 
     return { success: true, message: `เปลี่ยนรหัสผ่านของ ${uid} สำเร็จ` };
@@ -848,17 +952,21 @@ async function createGroupForEvent(client: Client, server: LdapServerConfig, eve
   await ensureGroupsOU(client, server);
   const groupCn = `${eventName}${eventNumber}`;
   const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+  // groupOfNames requires at least one member — use bindDn only if non-empty
+  const placeholderMember = server.bindDn || `cn=admin,${server.baseDn}`;
   try {
-    // groupOfNames requires at least one member; use bindDn as placeholder
     await client.add(groupDn, {
       objectClass: ['groupOfNames'],
       cn: groupCn,
-      member: server.bindDn
+      member: placeholderMember
     });
   } catch (e: any) {
-    if (!e.message?.includes('Already Exists') && !e.message?.toLowerCase().includes('already exists') && !e.message?.includes('68')) {
-      throw e;
-    }
+    const msg: string = e.message ?? '';
+    const isAlreadyExists =
+      msg.toLowerCase().includes('already exists') ||
+      msg.includes('68') ||
+      msg.includes('0x44');
+    if (!isAlreadyExists) throw e;
   }
 }
 
@@ -948,7 +1056,7 @@ export async function createEvent(
     try {
       await client.add(eventOuDn, { objectClass: ['organizationalUnit'], ou: eventName });
     } catch (e: any) {
-      if (!e.message?.includes('68') && !e.message?.toLowerCase().includes('already exists')) throw e;
+      if (!e.message?.includes('68') && !e.message?.includes('0x44') && !e.message?.toLowerCase().includes('already exists')) throw e;
     }
 
     if (eventNumber) {
@@ -956,7 +1064,7 @@ export async function createEvent(
       try {
         await client.add(numberOuDn, { objectClass: ['organizationalUnit'], ou: eventNumber });
       } catch (e: any) {
-        if (!e.message?.includes('68') && !e.message?.toLowerCase().includes('already exists')) throw e;
+        if (!e.message?.includes('68') && !e.message?.includes('0x44') && !e.message?.toLowerCase().includes('already exists')) throw e;
       }
       await createGroupForEvent(client, server, eventName, eventNumber);
     }
@@ -985,7 +1093,7 @@ export async function createEventNumber(
     try {
       await client.add(numberOuDn, { objectClass: ['organizationalUnit'], ou: eventNumber });
     } catch (e: any) {
-      if (!e.message?.includes('68') && !e.message?.toLowerCase().includes('already exists')) throw e;
+      if (!e.message?.includes('68') && !e.message?.includes('0x44') && !e.message?.toLowerCase().includes('already exists')) throw e;
     }
     await createGroupForEvent(client, server, eventName, eventNumber);
     return { success: true, message: `สร้าง Event Number "${eventNumber}" ใน "${eventName}" สำเร็จ` };
@@ -1174,7 +1282,7 @@ export async function addMembersToGroup(
     const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
     for (const memberDn of memberDns) {
       try {
-        await client.modify(groupDn, [{ operation: 'add', modification: { member: memberDn } }]);
+        await client.modify(groupDn, [mkChange('add', 'member', memberDn)]);
       } catch (e: any) {
         // Ignore "already exists" / type 20 errors
         if (!e.message?.includes('20') && !e.message?.toLowerCase().includes('already')) throw e;
@@ -1197,7 +1305,7 @@ export async function removeMembersFromGroup(
     const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
     for (const memberDn of memberDns) {
       try {
-        await client.modify(groupDn, [{ operation: 'delete', modification: { member: memberDn } }]);
+        await client.modify(groupDn, [mkChange('delete', 'member', memberDn)]);
       } catch (e: any) {
         // Ignore "no such attribute" / type 16 errors
         if (!e.message?.includes('16') && !e.message?.toLowerCase().includes('no such')) throw e;

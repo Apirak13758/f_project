@@ -61,6 +61,7 @@ export const UpdateUserBody = t.Object({
   ...UidBody,
   cn:                t.Optional(t.String()),
   sn:                t.Optional(t.String()),
+  givenName:         t.Optional(t.String()),
   displayName:       t.Optional(t.String()),
   mail:              t.Optional(t.String()),
   expireDate:        t.Optional(t.String()),
@@ -152,6 +153,20 @@ export const TestLoginBody = t.Object({
 });
 export type TestLoginBody = typeof TestLoginBody.static;
 
+// POST /bulk-update
+export const BulkUpdateBody = t.Object({
+  ...ServerIdBody,
+  uids: t.Array(t.String()),
+  changes: t.Object({
+    cn:          t.Optional(t.String()),
+    sn:          t.Optional(t.String()),
+    givenName:   t.Optional(t.String()),
+    displayName: t.Optional(t.String()),
+    mail:        t.Optional(t.String())
+  })
+});
+export type BulkUpdateBody = typeof BulkUpdateBody.static;
+
 // ── Named model registration ──
 
 export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
@@ -169,7 +184,8 @@ export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
     'ldap.EventNumber':         EventNumberBody,
     'ldap.GroupMembers':        GroupMembersBody,
     'ldap.DeleteGroup':         DeleteGroupBody,
-    'ldap.TestLogin':           TestLoginBody
+    'ldap.TestLogin':           TestLoginBody,
+    'ldap.BulkUpdate':          BulkUpdateBody
   });
 
 // ── Re-export TypeScript interfaces from legacy model file ──

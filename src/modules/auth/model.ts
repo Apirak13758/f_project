@@ -22,8 +22,15 @@ export type AuthUserPayload = typeof AuthUserPayload.static;
 
 // ── Named model registration (reference injection) ──
 
+export const SsoExchangeBody = t.Object({
+  code:  t.Optional(t.String()),
+  token: t.Optional(t.String())
+});
+export type SsoExchangeBody = typeof SsoExchangeBody.static;
+
 export const AuthModel = new Elysia({ name: 'auth.model' })
   .model({
-    'auth.LoginBody':      LoginBody,
-    'auth.AuthUserPayload': AuthUserPayload
+    'auth.LoginBody':       LoginBody,
+    'auth.AuthUserPayload': AuthUserPayload,
+    'auth.SsoExchangeBody': SsoExchangeBody
   });

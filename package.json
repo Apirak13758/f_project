@@ -15,6 +15,7 @@
     "elysia-remote-dts": "^1.0.3",
     "ldapts": "^8.1.7",
     "mysql2": "^3.20.0",
+    "openid-client": "^6.8.4",
     "postgres": "^3.4.8"
   },
   "devDependencies": {

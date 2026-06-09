@@ -1,7 +1,8 @@
-import { Elysia, status } from 'elysia';
+import { Elysia, status, t } from 'elysia';
 import { authMacro } from '../../../guards/auth.macro';
 import { LdapAdminModel } from './model';
 import { LdapAdminService } from './service';
+import { ldapErrorMessage } from '../../../services/ldap.service';
 
 export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
   .use(authMacro)
@@ -247,4 +248,36 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         return status(500, { success: false, message: String(err) });
       }
     }, { body: 'ldap.TestLogin' })
+
+    // ── Explorer: OU tree ──
+
+    .get('/tree/:serverId', async ({ params }) => {
+      try {
+        const tree = await LdapAdminService.browseTree(params.serverId);
+        return { success: true, tree };
+      } catch (err: any) {
+        return status(500, { success: false, message: ldapErrorMessage(err), tree: [] });
+      }
+    })
+
+    // ── Explorer: single entry attributes ──
+
+    .get('/entry/:serverId', async ({ params, query }) => {
+      try {
+        const attributes = await LdapAdminService.getEntryAttributes(params.serverId, query.dn);
+        return { success: true, attributes };
+      } catch (err: any) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { query: t.Object({ dn: t.String() }) })
+
+    // ── Explorer: bulk update multiple users ──
+
+    .post('/bulk-update', async ({ body }) => {
+      try {
+        return await LdapAdminService.bulkUpdateUsers(body.serverId, body.uids, body.changes);
+      } catch (err: any) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'ldap.BulkUpdate' })
   );

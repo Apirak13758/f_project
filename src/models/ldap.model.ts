@@ -107,6 +107,7 @@ export interface UpdateLdapUserRequest {
   uid: string;
   cn?: string;
   sn?: string;
+  givenName?: string;
   displayName?: string;
   mail?: string;
   expireDate?: string;

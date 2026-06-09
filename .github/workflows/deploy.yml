@@ -4,21 +4,18 @@ on:
   push:
     branches:
       - refactor-overall
-    paths:
-      - 'SupportHub-Backend-New/**'
-      - 'docker-compose.yml'
 
 jobs:
   deploy:
     name: Build & Deploy Backend
-    runs-on: [self-hosted, backend]
+    runs-on: self-hosted
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
       - name: Build & restart backend
-        working-directory: ${{ github.workspace }}
         run: |
+          cd ~/supporthub-New
           docker compose up --build -d --no-deps backend
           docker image prune -f

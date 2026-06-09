@@ -16,6 +16,6 @@ jobs:
 
       - name: Build & restart backend
         run: |
-          cd ~/supporthub-New
+          cd ~/supporthub-new
           docker compose up --build -d --no-deps backend
           docker image prune -f

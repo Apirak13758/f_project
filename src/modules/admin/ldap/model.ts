@@ -185,6 +185,14 @@ export const CreateServiceAccountBody = t.Object({
 });
 export type CreateServiceAccountBody = typeof CreateServiceAccountBody.static;
 
+// POST /delete/service-account
+export const DeleteServiceAccountBody = t.Object({
+  serverId:   t.String(),
+  sam:        t.String(),
+  confirmSam: t.String()
+});
+export type DeleteServiceAccountBody = typeof DeleteServiceAccountBody.static;
+
 // ── Named model registration ──
 
 export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
@@ -205,7 +213,8 @@ export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
     'ldap.TestLogin':           TestLoginBody,
     'ldap.BulkUpdate':          BulkUpdateBody,
     'ldap.CreateOu':            CreateOuBody,
-    'ldap.CreateServiceAccount': CreateServiceAccountBody
+    'ldap.CreateServiceAccount':  CreateServiceAccountBody,
+    'ldap.DeleteServiceAccount':  DeleteServiceAccountBody
   });
 
 // ── Re-export TypeScript interfaces from legacy model file ──

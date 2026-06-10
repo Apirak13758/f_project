@@ -1664,6 +1664,27 @@ export async function createServiceAccount(
   });
 }
 
+export async function deleteServiceAccount(
+  serverId: string,
+  sam: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'ad') throw new Error('Service accounts รองรับเฉพาะ Active Directory');
+
+  return withLdapsClient(server, async (client) => {
+    const result = await client.search(SERVICE_ACCOUNTS_OU, {
+      scope: 'sub',
+      filter: `(&(objectClass=user)(sAMAccountName=${sam}))`,
+      attributes: ['dn']
+    });
+    if (result.searchEntries.length === 0) throw new Error(`ไม่พบ service account: ${sam}`);
+    const dn = result.searchEntries[0].dn;
+    await client.del(dn);
+    return { success: true, message: `ลบ service account ${sam} สำเร็จ` };
+  });
+}
+
 export async function getServiceAccounts(serverId: string): Promise<ProcessedLdapUser[]> {
   const server = getServerById(serverId);
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);

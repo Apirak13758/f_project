@@ -320,4 +320,14 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.CreateServiceAccount' })
+
+    .post('/delete/service-account', async ({ body }) => {
+      try {
+        if (body.sam !== body.confirmSam)
+          return status(400, { success: false, message: 'sAMAccountName ที่กรอกไม่ตรงกัน' });
+        return await LdapAdminService.deleteServiceAccount(body.serverId, body.sam);
+      } catch (err: any) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'ldap.DeleteServiceAccount' })
   );

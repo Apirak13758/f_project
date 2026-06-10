@@ -161,6 +161,10 @@ export abstract class LdapAdminService {
     return ldapService.getServiceAccounts(serverId);
   }
 
+  static deleteServiceAccount(serverId: string, sam: string) {
+    return ldapService.deleteServiceAccount(serverId, sam);
+  }
+
   /** Apply the same field changes to multiple users. Invalidates cache on completion. */
   static async bulkUpdateUsers(
     serverId: string,

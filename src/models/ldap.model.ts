@@ -12,6 +12,15 @@ export interface LdapServerConfig {
   usersOuBase?: string;
   /** Directory type: 'ad' for Active Directory, 'openldap' for OpenLDAP */
   directoryType?: 'ad' | 'openldap';
+  /** LDAPS URL for secure operations (e.g. AD unicodePwd). Auto-derived from url if omitted. */
+  ldapsUrl?: string;
+}
+
+// ── LDAP OU Node (for OU browser) ──
+export interface LdapOuNode {
+  dn: string;
+  name: string;
+  hasChildren: boolean;
 }
 
 // ── Account Status ──
@@ -100,6 +109,8 @@ export interface CreateLdapUserRequest {
   activityName: string;
   activityYearInstance?: string;
   expireDate: string;
+  /** Target OU DN for AD user creation (e.g. OU=Students,DC=it,DC=kmitl,DC=ac,DC=th) */
+  targetOuDn?: string;
 }
 
 // ── Update LDAP User Request ──

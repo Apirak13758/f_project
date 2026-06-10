@@ -1,7 +1,9 @@
 import { Client, Change, Attribute } from 'ldapts';
+import { randomInt } from 'crypto';
 import type {
   LdapServerConfig,
   LdapUser,
+  LdapOuNode,
   ProcessedLdapUser,
   CreateLdapUserRequest,
   UpdateLdapUserRequest,
@@ -14,16 +16,17 @@ import type {
 // Scalable: add more servers here in the future
 const LDAP_SERVERS: LdapServerConfig[] = [
   {
-    id: 'nitrogen',
-    name: 'Nitrogen (Internal)',
+    id: 'itkmitl',
+    name: 'ITKMITL AD (Internal)',
     description: 'เซิร์ฟเวอร์ LDAP ภายใน สำหรับบุคลากร นักศึกษา และเจ้าหน้าที่',
     url: process.env.LDAP_URL || 'ldap://nitrogen.it.kmitl.ac.th',
     baseDn: process.env.LDAP_BASE_DN || 'DC=it,DC=kmitl,DC=ac,DC=th',
     bindDn: process.env.LDAP_BIND_DN || '',
     bindPassword: process.env.LDAP_BIND_PASSWORD || '',
     type: 'internal',
-    // Nitrogen is Active Directory — uses sAMAccountName, objectClass=user
-    directoryType: 'ad'
+    // ITKMITL AD is Active Directory — uses sAMAccountName, objectClass=user
+    directoryType: 'ad',
+    ldapsUrl: process.env.LDAP_LDAPS_URL || ''
   },
   {
     id: 'identitium',
@@ -55,6 +58,29 @@ async function withLdapClient<T>(
     await client.bind(server.bindDn, server.bindPassword);
     const result = await fn(client);
     return result;
+  } finally {
+    try { await client.unbind(); } catch {}
+  }
+}
+
+async function withLdapsClient<T>(
+  server: LdapServerConfig,
+  fn: (client: Client) => Promise<T>
+): Promise<T> {
+  const ldapsUrl = server.ldapsUrl || (() => {
+    const u = new URL(server.url);
+    u.protocol = 'ldaps:';
+    if (u.port === '389' || u.port === '') u.port = '636';
+    return u.toString();
+  })();
+  const client = new Client({
+    url: ldapsUrl,
+    connectTimeout: 10000,
+    tlsOptions: { rejectUnauthorized: false }
+  });
+  try {
+    await client.bind(server.bindDn, server.bindPassword);
+    return await fn(client);
   } finally {
     try { await client.unbind(); } catch {}
   }
@@ -331,7 +357,7 @@ export async function getUsers(serverId: string): Promise<ProcessedLdapUser[]> {
 
   return withLdapClient(server, async (client) => {
     if (server.directoryType === 'ad') {
-      // ── Active Directory (Nitrogen) ──
+      // ── Active Directory (ITKMITL AD) ──
       const searchDn = server.baseDn;
       const result = await client.search(searchDn, {
         scope: 'sub',
@@ -592,6 +618,64 @@ export async function updateAccountStatus(
   });
 }
 
+/** List direct child OUs of a given parent DN */
+export async function listOuChildren(
+  serverId: string,
+  parentDn: string
+): Promise<LdapOuNode[]> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  return withLdapClient(server, async (client) => {
+    const result = await client.search(parentDn, {
+      scope: 'one',
+      filter: '(objectClass=organizationalUnit)',
+      attributes: ['ou', 'distinguishedName']
+    });
+
+    const nodes: LdapOuNode[] = [];
+    for (const entry of result.searchEntries) {
+      const childDn = entry.dn;
+      const ouAttr = entry['ou'] ?? entry['distinguishedName'] ?? '';
+      const name = Array.isArray(ouAttr) ? ouAttr[0] : String(ouAttr);
+
+      // Check if this OU has child OUs
+      let hasChildren = false;
+      try {
+        const childCheck = await client.search(childDn, {
+          scope: 'one',
+          filter: '(objectClass=organizationalUnit)',
+          attributes: ['ou'],
+          sizeLimit: 1
+        });
+        hasChildren = childCheck.searchEntries.length > 0;
+      } catch { /* treat as no children */ }
+
+      nodes.push({ dn: childDn, name, hasChildren });
+    }
+    return nodes;
+  });
+}
+
+/** Create an OU under a given parent DN */
+export async function createOu(
+  serverId: string,
+  parentDn: string,
+  ouName: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  const ouDn = `OU=${ouName},${parentDn}`;
+  return withLdapClient(server, async (client) => {
+    await client.add(ouDn, {
+      objectClass: ['top', 'organizationalUnit'],
+      ou: ouName
+    });
+    return { success: true, message: `สร้าง OU "${ouName}" สำเร็จ` };
+  });
+}
+
 /** Create a single LDAP user (OpenLDAP only) */
 export async function createSingleUser(
   serverId: string,
@@ -601,7 +685,57 @@ export async function createSingleUser(
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);
 
   if (server.directoryType === 'ad') {
-    throw new Error('ไม่สามารถสร้างผู้ใช้ใน Active Directory ผ่านทาง API นี้ได้');
+    if (!data.targetOuDn) throw new Error('ต้องระบุ targetOuDn สำหรับ Active Directory');
+
+    // Derive domain from baseDn: DC=it,DC=kmitl,DC=ac,DC=th → it.kmitl.ac.th
+    const domain = server.baseDn
+      .split(',')
+      .filter(p => p.toLowerCase().startsWith('dc='))
+      .map(p => p.slice(3))
+      .join('.');
+
+    const samAccountName = data.uid;
+    const upn = `${samAccountName}@${domain}`;
+    const userDn = `CN=${data.cn},${data.targetOuDn}`;
+    const encodedPassword = Buffer.from(`"${data.password}"`, 'utf16le');
+
+    return withLdapsClient(server, async (client) => {
+      // Step 1: create user account (disabled) — AD requires account disabled before password set
+      await client.add(userDn, {
+        objectClass: ['top', 'person', 'organizationalPerson', 'user'],
+        cn: data.cn,
+        sAMAccountName: samAccountName,
+        userPrincipalName: upn,
+        givenName: data.givenName || data.cn.split(' ')[0] || data.cn,
+        sn: data.sn || data.cn.split(' ').pop() || data.cn,
+        displayName: data.displayName || data.cn,
+        mail: data.mail,
+        userAccountControl: '514'  // NORMAL_ACCOUNT (512) | ACCOUNTDISABLE (2)
+      });
+
+      // Step 2: set password (requires LDAPS)
+      await client.modify(userDn, [
+        new Change({ operation: 'replace', modification: new Attribute({ type: 'unicodePwd', values: [encodedPassword] }) })
+      ]);
+
+      // Step 3: enable account
+      await client.modify(userDn, [
+        new Change({ operation: 'replace', modification: new Attribute({ type: 'userAccountControl', values: ['512'] }) })
+      ]);
+
+      return {
+        success: true,
+        message: `สร้างบัญชี AD ${samAccountName} สำเร็จ`,
+        createdCount: 1,
+        createdUsers: [{
+          uid: samAccountName,
+          cn: data.cn,
+          mail: data.mail,
+          password: data.password,
+          activity: data.targetOuDn
+        }]
+      };
+    });
   }
 
   const activityLabel = data.activityName + (data.activityYearInstance ? data.activityYearInstance : '');
@@ -1448,5 +1582,135 @@ export async function deleteGroup(
     const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
     await client.del(groupDn);
     return { success: true, message: `ลบกลุ่ม ${groupCn} สำเร็จ` };
+  });
+}
+
+// ── Service Accounts ──
+
+const SERVICE_ACCOUNTS_OU  = `OU=Service Accounts,DC=it,DC=kmitl,DC=ac,DC=th`;
+const SERVICE_ACCOUNTS_GRP = `CN=Service Accounts,OU=Service Accounts,DC=it,DC=kmitl,DC=ac,DC=th`;
+const UAC_SERVICE_ACCOUNT  = 512 | 64 | 65536; // NORMAL_ACCOUNT | PASSWD_CANT_CHANGE | DONT_EXPIRE_PASSWD = 66112
+
+/** Port of Go generateSecurePassword: 21 chars (19 lower + 1 upper + 1 digit), Fisher-Yates shuffled, formatted 7-7-7 */
+export function generateServiceAccountPassword(): string {
+  const lower  = 'abcdefghijklmnopqrstuvwxyz';
+  const upper  = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+  const digits = '0123456789';
+
+  const chars: string[] = [];
+  for (let i = 0; i < 19; i++) chars.push(lower[randomInt(lower.length)]);
+  chars.push(upper[randomInt(upper.length)]);
+  chars.push(digits[randomInt(digits.length)]);
+
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+
+  return `${chars.slice(0, 7).join('')}-${chars.slice(7, 14).join('')}-${chars.slice(14, 21).join('')}`;
+}
+
+export async function createServiceAccount(
+  serverId: string,
+  name: string,
+  description: string
+): Promise<LdapOperationResult & { account?: { sam: string; upn: string; dn: string } }> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType !== 'ad') throw new Error('Service accounts รองรับเฉพาะ Active Directory');
+
+  const sam = `ldap-bind-${name}`;
+  const upn = `${sam}@it.kmitl.ac.th`;
+  const dn  = `CN=${sam},${SERVICE_ACCOUNTS_OU}`;
+  const pw  = generateServiceAccountPassword();
+
+  return withLdapsClient(server, async (client) => {
+    // Step 1: create disabled account (UAC=514)
+    await client.add(dn, {
+      objectClass: ['top', 'person', 'organizationalPerson', 'user'],
+      cn: sam,
+      sAMAccountName: sam,
+      userPrincipalName: upn,
+      mail: upn,
+      displayName: sam,
+      description: description || '',
+      userAccountControl: '514'
+    });
+
+    // Step 2: set password (requires LDAPS)
+    await client.modify(dn, [
+      new Change({ operation: 'replace', modification: new Attribute({ type: 'unicodePwd', values: [Buffer.from(`"${pw}"`, 'utf16le')] }) })
+    ]);
+
+    // Step 3: enable + hardened UAC (NORMAL_ACCOUNT | PASSWD_CANT_CHANGE | DONT_EXPIRE_PASSWD)
+    await client.modify(dn, [
+      new Change({ operation: 'replace', modification: new Attribute({ type: 'userAccountControl', values: [String(UAC_SERVICE_ACCOUNT)] }) })
+    ]);
+
+    // Step 4: add to Service Accounts group
+    try {
+      await client.modify(SERVICE_ACCOUNTS_GRP, [mkChange('add', 'member', dn)]);
+    } catch (err: any) {
+      // already a member or group doesn't exist — non-fatal, log only
+      console.warn(`[createServiceAccount] group add warning: ${err?.message}`);
+    }
+
+    return {
+      success: true,
+      message: `สร้าง service account ${sam} สำเร็จ`,
+      generatedPassword: pw,
+      account: { sam, upn, dn }
+    };
+  });
+}
+
+export async function getServiceAccounts(serverId: string): Promise<ProcessedLdapUser[]> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  return withLdapClient(server, async (client) => {
+    const result = await client.search(SERVICE_ACCOUNTS_OU, {
+      scope: 'sub',
+      filter: '(&(objectClass=user)(objectCategory=person)(sAMAccountName=ldap-bind-*))',
+      attributes: [
+        'sAMAccountName', 'userPrincipalName', 'displayName', 'cn', 'sn', 'givenName',
+        'mail', 'dn', 'description', 'userAccountControl', 'lockoutTime',
+        'accountExpires', 'badPwdCount', 'lastLogon', 'pwdLastSet'
+      ],
+      paged: { pageSize: 500 }
+    });
+
+    return result.searchEntries.map(entry => {
+      const dn = entry.dn || '';
+      const samAccountName = String(entry.sAMAccountName || '');
+      const displayName = String(entry.displayName || '');
+      const cn = String(entry.cn || displayName);
+      const sn = String(entry.sn || '');
+      const accountStatus = parseAdAccountStatus(entry);
+
+      return {
+        uid: samAccountName,
+        sAMAccountName: samAccountName,
+        userPrincipalName: String(entry.userPrincipalName || ''),
+        cn,
+        sn,
+        givenName: String(entry.givenName || ''),
+        displayName,
+        mail: String(entry.mail || ''),
+        dn,
+        description: String((entry as any).description || ''),
+        userAccountControl: parseInt(String(entry.userAccountControl || '512')),
+        lockoutTime: String(entry.lockoutTime || '0'),
+        accountExpires: String(entry.accountExpires || '9223372036854775807'),
+        badPwdCount: parseInt(String(entry.badPwdCount || '0')),
+        lastLogon: String(entry.lastLogon || '0'),
+        pwdLastSet: String(entry.pwdLastSet || '0'),
+        fullName: displayName || `${cn} ${sn}`.trim(),
+        activity: 'Service Account',
+        round: 'Service Accounts',
+        serverId,
+        accountStatus
+      };
+    });
   });
 }

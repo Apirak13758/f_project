@@ -25,7 +25,8 @@ const LdapUserEntry = t.Object({
   password:             t.String(),
   activityName:         t.String(),
   activityYearInstance: t.Optional(t.String()),
-  expireDate:           t.String()
+  expireDate:           t.String(),
+  targetOuDn:           t.Optional(t.String())
 });
 
 // POST /create/single
@@ -40,7 +41,8 @@ export const CreateSingleUserBody = t.Object({
   password:             t.String(),
   activityName:         t.String(),
   activityYearInstance: t.Optional(t.String()),
-  expireDate:           t.String()
+  expireDate:           t.String(),
+  targetOuDn:           t.Optional(t.String())
 });
 export type CreateSingleUserBody = typeof CreateSingleUserBody.static;
 
@@ -167,6 +169,22 @@ export const BulkUpdateBody = t.Object({
 });
 export type BulkUpdateBody = typeof BulkUpdateBody.static;
 
+// POST /create-ou
+export const CreateOuBody = t.Object({
+  serverId:  t.String(),
+  parentDn:  t.String(),
+  ouName:    t.String()
+});
+export type CreateOuBody = typeof CreateOuBody.static;
+
+// POST /create/service-account
+export const CreateServiceAccountBody = t.Object({
+  serverId:    t.String(),
+  name:        t.String({ minLength: 1 }),
+  description: t.Optional(t.String())
+});
+export type CreateServiceAccountBody = typeof CreateServiceAccountBody.static;
+
 // ── Named model registration ──
 
 export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
@@ -185,7 +203,9 @@ export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
     'ldap.GroupMembers':        GroupMembersBody,
     'ldap.DeleteGroup':         DeleteGroupBody,
     'ldap.TestLogin':           TestLoginBody,
-    'ldap.BulkUpdate':          BulkUpdateBody
+    'ldap.BulkUpdate':          BulkUpdateBody,
+    'ldap.CreateOu':            CreateOuBody,
+    'ldap.CreateServiceAccount': CreateServiceAccountBody
   });
 
 // ── Re-export TypeScript interfaces from legacy model file ──
@@ -201,5 +221,6 @@ export type {
   UpdateLdapUserRequest,
   AccountActionRequest,
   CsvCreateRequest,
-  LdapOperationResult
+  LdapOperationResult,
+  LdapOuNode
 } from '../../../models/ldap.model';

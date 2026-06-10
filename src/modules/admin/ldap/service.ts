@@ -142,6 +142,25 @@ export abstract class LdapAdminService {
     return ldapService.getEntryAttributes(serverId, dn);
   }
 
+  static listOuChildren(serverId: string, parentDn: string) {
+    return ldapService.listOuChildren(serverId, parentDn);
+  }
+
+  static createOu(serverId: string, parentDn: string, ouName: string) {
+    return ldapService.createOu(serverId, parentDn, ouName);
+  }
+
+  // ── Service Accounts ──
+
+  static async createServiceAccount(serverId: string, name: string, description: string) {
+    const result = await ldapService.createServiceAccount(serverId, name, description);
+    return result;
+  }
+
+  static getServiceAccounts(serverId: string) {
+    return ldapService.getServiceAccounts(serverId);
+  }
+
   /** Apply the same field changes to multiple users. Invalidates cache on completion. */
   static async bulkUpdateUsers(
     serverId: string,

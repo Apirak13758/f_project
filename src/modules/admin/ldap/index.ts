@@ -84,7 +84,8 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           password:             body.password,
           activityName:         body.activityName,
           activityYearInstance: body.activityYearInstance,
-          expireDate:           body.expireDate
+          expireDate:           body.expireDate,
+          targetOuDn:           body.targetOuDn
         });
       } catch (err: unknown) {
         return status(500, { success: false, message: String(err) });
@@ -280,4 +281,43 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.BulkUpdate' })
+
+    // ── OU management ──
+
+    .get('/ou-children/:serverId', async ({ params, query }) => {
+      try {
+        const parentDn = query.parentDn;
+        const nodes = await LdapAdminService.listOuChildren(params.serverId, parentDn);
+        return { success: true, nodes };
+      } catch (err: any) {
+        return status(500, { success: false, message: ldapErrorMessage(err), nodes: [] });
+      }
+    }, { query: t.Object({ parentDn: t.String() }) })
+
+    .post('/create-ou', async ({ body }) => {
+      try {
+        return await LdapAdminService.createOu(body.serverId, body.parentDn, body.ouName);
+      } catch (err: any) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'ldap.CreateOu' })
+
+    // ── Service Accounts ──
+
+    .get('/service-accounts/:serverId', async ({ params }) => {
+      try {
+        const accounts = await LdapAdminService.getServiceAccounts(params.serverId);
+        return { success: true, accounts };
+      } catch (err: any) {
+        return status(500, { success: false, message: ldapErrorMessage(err), accounts: [] });
+      }
+    })
+
+    .post('/create/service-account', async ({ body }) => {
+      try {
+        return await LdapAdminService.createServiceAccount(body.serverId, body.name, body.description ?? '');
+      } catch (err: any) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'ldap.CreateServiceAccount' })
   );

@@ -118,14 +118,20 @@ export abstract class LdapAdminService {
 
   // ── Group management ──
   static getGroups(serverId: string)            { return ldapService.getGroups(serverId); }
-  static addMembersToGroup(serverId: string, groupCn: string, memberDns: string[]) {
-    return ldapService.addMembersToGroup(serverId, groupCn, memberDns);
+  static getUserGroups(serverId: string, uid: string) {
+    return ldapService.getUserGroups(serverId, uid);
   }
-  static removeMembersFromGroup(serverId: string, groupCn: string, memberDns: string[]) {
-    return ldapService.removeMembersFromGroup(serverId, groupCn, memberDns);
+  static addMembersToGroup(serverId: string, groupCn: string, memberDns: string[], groupDn?: string) {
+    return ldapService.addMembersToGroup(serverId, groupCn, memberDns, groupDn);
   }
-  static deleteGroup(serverId: string, groupCn: string) {
-    return ldapService.deleteGroup(serverId, groupCn);
+  static removeMembersFromGroup(serverId: string, groupCn: string, memberDns: string[], groupDn?: string) {
+    return ldapService.removeMembersFromGroup(serverId, groupCn, memberDns, groupDn);
+  }
+  static deleteGroup(serverId: string, groupCn: string, groupDn?: string) {
+    return ldapService.deleteGroup(serverId, groupCn, groupDn);
+  }
+  static lockAccountTimed(serverId: string, uid: string, durationMinutes: number) {
+    return ldapService.lockAccountTimed(serverId, uid, durationMinutes);
   }
 
   static testLogin(serverId: string, username: string, password: string) {

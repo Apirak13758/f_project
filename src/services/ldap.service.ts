@@ -1366,57 +1366,140 @@ export async function deleteEventNumber(
 
 // ── Groups Public API ──
 
-/** Get all groups under ou=Groups */
+/** Get all groups — supports both OpenLDAP (ou=Groups, groupOfNames) and AD (objectClass=group) */
 export async function getGroups(serverId: string): Promise<{ cn: string; dn: string; memberCount: number; members: string[] }[]> {
   const server = getServerById(serverId);
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);
-  if (server.directoryType !== 'openldap') throw new Error('Groups are only supported on OpenLDAP servers');
 
   return withLdapClient(server, async (client) => {
-    await ensureGroupsOU(client, server);
-    const groupsDn = `ou=Groups,${server.baseDn}`;
-
-    let result;
-    try {
-      result = await client.search(groupsDn, {
-        scope: 'one',
-        filter: '(objectClass=groupOfNames)',
-        attributes: ['cn', 'member']
+    if (server.directoryType === 'openldap') {
+      await ensureGroupsOU(client, server);
+      const groupsDn = `ou=Groups,${server.baseDn}`;
+      let result;
+      try {
+        result = await client.search(groupsDn, {
+          scope: 'one',
+          filter: '(objectClass=groupOfNames)',
+          attributes: ['cn', 'member']
+        });
+      } catch {
+        return [];
+      }
+      return result.searchEntries.map(entry => {
+        const raw = Array.isArray(entry.member)
+          ? entry.member.map(String)
+          : entry.member ? [String(entry.member)] : [];
+        const members = raw.filter(m => m.toLowerCase().startsWith('uid='));
+        return { cn: String(entry.cn || ''), dn: entry.dn, memberCount: members.length, members };
       });
-    } catch {
-      return [];
+    } else {
+      // AD: search entire directory for group objects
+      let result;
+      try {
+        result = await client.search(server.baseDn, {
+          scope: 'sub',
+          filter: '(objectClass=group)',
+          attributes: ['cn', 'member']
+        });
+      } catch {
+        return [];
+      }
+      return result.searchEntries.map(entry => {
+        const raw = Array.isArray(entry.member)
+          ? entry.member.map(String)
+          : entry.member ? [String(entry.member)] : [];
+        return { cn: String(entry.cn || ''), dn: entry.dn, memberCount: raw.length, members: raw };
+      });
     }
-
-    return result.searchEntries.map(entry => {
-      const raw = Array.isArray(entry.member)
-        ? entry.member.map(String)
-        : entry.member ? [String(entry.member)] : [];
-      // Only show actual user members (uid= DNs), filter out placeholder bindDn
-      const members = raw.filter(m => m.toLowerCase().startsWith('uid='));
-      return {
-        cn: String(entry.cn || ''),
-        dn: entry.dn,
-        memberCount: members.length,
-        members
-      };
-    });
   });
+}
+
+/** Get groups a specific user belongs to */
+export async function getUserGroups(
+  serverId: string,
+  uid: string
+): Promise<{ cn: string; dn: string; memberCount: number }[]> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  const groups = await getGroups(serverId);
+
+  if (server.directoryType === 'openldap') {
+    const prefix = `uid=${uid},`.toLowerCase();
+    return groups
+      .filter(g => g.members.some(m => m.toLowerCase().startsWith(prefix)))
+      .map(({ cn, dn, memberCount }) => ({ cn, dn, memberCount }));
+  } else {
+    // AD: find user DN first, then match groups
+    return withLdapClient(server, async (client) => {
+      const result = await client.search(server.baseDn, {
+        scope: 'sub',
+        filter: `(sAMAccountName=${uid})`,
+        attributes: ['distinguishedName']
+      });
+      if (result.searchEntries.length === 0) return [];
+      const userDn = result.searchEntries[0].dn.toLowerCase();
+      return groups
+        .filter(g => g.members.some(m => m.toLowerCase() === userDn))
+        .map(({ cn, dn, memberCount }) => ({ cn, dn, memberCount }));
+    });
+  }
+}
+
+/** Lock an account for N minutes (OpenLDAP only — disables via shadowExpire) */
+export async function lockAccountTimed(
+  serverId: string,
+  uid: string,
+  durationMinutes: number
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+  if (server.directoryType === 'ad') {
+    return { success: false, message: 'ไม่รองรับการล็อคชั่วคราวบน Active Directory' };
+  }
+
+  return withLdapClient(server, async (client) => {
+    const result = await client.search(server.baseDn, {
+      scope: 'sub',
+      filter: `(uid=${uid})`,
+      attributes: ['dn']
+    });
+    if (result.searchEntries.length === 0) throw new Error(`ไม่พบผู้ใช้: ${uid}`);
+    const userDn = result.searchEntries[0].dn;
+    // Disable via shadowExpire = -1; admin unlocks manually after duration
+    await client.modify(userDn, [mkChange('replace', 'shadowExpire', '-1')]);
+    return { success: true, message: `ล็อคบัญชี ${uid} เป็นเวลา ${durationMinutes} นาที (ปิดใช้งาน — กรุณาปลดล็อคด้วยตนเองหลัง ${durationMinutes} นาที)` };
+  });
+}
+
+/** Resolve group DN from CN — for OpenLDAP constructs path, for AD searches directory */
+async function resolveGroupDn(client: Client, server: LdapServerConfig, groupCn: string, groupDn?: string): Promise<string> {
+  if (groupDn) return groupDn;
+  if (server.directoryType === 'openldap') return `cn=${groupCn},ou=Groups,${server.baseDn}`;
+  const result = await client.search(server.baseDn, {
+    scope: 'sub',
+    filter: `(&(objectClass=group)(cn=${groupCn}))`,
+    attributes: ['distinguishedName']
+  });
+  if (result.searchEntries.length === 0) throw new Error(`ไม่พบกลุ่ม: ${groupCn}`);
+  return result.searchEntries[0].dn;
 }
 
 /** Add members (by DN) to a group */
 export async function addMembersToGroup(
   serverId: string,
   groupCn: string,
-  memberDns: string[]
+  memberDns: string[],
+  groupDn?: string
 ): Promise<LdapOperationResult> {
   const server = getServerById(serverId);
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);
 
   return withLdapClient(server, async (client) => {
-    const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+    const resolvedDn = await resolveGroupDn(client, server, groupCn, groupDn);
     for (const memberDn of memberDns) {
       try {
-        await client.modify(groupDn, [mkChange('add', 'member', memberDn)]);
+        await client.modify(resolvedDn, [mkChange('add', 'member', memberDn)]);
       } catch (e: any) {
         // Ignore "already exists" / type 20 errors
         if (!e.message?.includes('20') && !e.message?.toLowerCase().includes('already')) throw e;
@@ -1430,16 +1513,17 @@ export async function addMembersToGroup(
 export async function removeMembersFromGroup(
   serverId: string,
   groupCn: string,
-  memberDns: string[]
+  memberDns: string[],
+  groupDn?: string
 ): Promise<LdapOperationResult> {
   const server = getServerById(serverId);
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);
 
   return withLdapClient(server, async (client) => {
-    const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+    const resolvedDn = await resolveGroupDn(client, server, groupCn, groupDn);
     for (const memberDn of memberDns) {
       try {
-        await client.modify(groupDn, [mkChange('delete', 'member', memberDn)]);
+        await client.modify(resolvedDn, [mkChange('delete', 'member', memberDn)]);
       } catch (e: any) {
         // Ignore "no such attribute" / type 16 errors
         if (!e.message?.includes('16') && !e.message?.toLowerCase().includes('no such')) throw e;
@@ -1573,14 +1657,15 @@ export async function testLogin(serverId: string, username: string, password: st
 /** Delete a group */
 export async function deleteGroup(
   serverId: string,
-  groupCn: string
+  groupCn: string,
+  groupDn?: string
 ): Promise<LdapOperationResult> {
   const server = getServerById(serverId);
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);
 
   return withLdapClient(server, async (client) => {
-    const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
-    await client.del(groupDn);
+    const resolvedDn = await resolveGroupDn(client, server, groupCn, groupDn);
+    await client.del(resolvedDn);
     return { success: true, message: `ลบกลุ่ม ${groupCn} สำเร็จ` };
   });
 }

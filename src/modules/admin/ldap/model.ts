@@ -136,6 +136,7 @@ export type EventNumberBody = typeof EventNumberBody.static;
 export const GroupMembersBody = t.Object({
   ...ServerIdBody,
   groupCn:   t.String(),
+  groupDn:   t.Optional(t.String()),  // preferred when available (AD-safe)
   memberDns: t.Array(t.String())
 });
 export type GroupMembersBody = typeof GroupMembersBody.static;
@@ -143,9 +144,18 @@ export type GroupMembersBody = typeof GroupMembersBody.static;
 // POST /groups/delete
 export const DeleteGroupBody = t.Object({
   ...ServerIdBody,
-  groupCn: t.String()
+  groupCn: t.String(),
+  groupDn: t.Optional(t.String())
 });
 export type DeleteGroupBody = typeof DeleteGroupBody.static;
+
+// POST /lock-account
+export const LockAccountBody = t.Object({
+  ...ServerIdBody,
+  ...UidBody,
+  durationMinutes: t.Number({ minimum: 1 })
+});
+export type LockAccountBody = typeof LockAccountBody.static;
 
 // POST /test-login
 export const TestLoginBody = t.Object({
@@ -210,6 +220,7 @@ export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
     'ldap.EventNumber':         EventNumberBody,
     'ldap.GroupMembers':        GroupMembersBody,
     'ldap.DeleteGroup':         DeleteGroupBody,
+    'ldap.LockAccount':         LockAccountBody,
     'ldap.TestLogin':           TestLoginBody,
     'ldap.BulkUpdate':          BulkUpdateBody,
     'ldap.CreateOu':            CreateOuBody,

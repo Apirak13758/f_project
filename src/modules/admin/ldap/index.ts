@@ -209,6 +209,15 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
 
     // ── Group management ──
 
+    .get('/groups/user/:serverId/:uid', async ({ params }) => {
+      try {
+        const groups = await LdapAdminService.getUserGroups(params.serverId, params.uid);
+        return { success: true, groups };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err), groups: [] });
+      }
+    })
+
     .get('/groups/:serverId', async ({ params }) => {
       try {
         const groups = await LdapAdminService.getGroups(params.serverId);
@@ -220,7 +229,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
 
     .post('/groups/add-members', async ({ body }) => {
       try {
-        return await LdapAdminService.addMembersToGroup(body.serverId, body.groupCn, body.memberDns);
+        return await LdapAdminService.addMembersToGroup(body.serverId, body.groupCn, body.memberDns, body.groupDn);
       } catch (err: unknown) {
         return status(500, { success: false, message: String(err) });
       }
@@ -228,7 +237,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
 
     .post('/groups/remove-members', async ({ body }) => {
       try {
-        return await LdapAdminService.removeMembersFromGroup(body.serverId, body.groupCn, body.memberDns);
+        return await LdapAdminService.removeMembersFromGroup(body.serverId, body.groupCn, body.memberDns, body.groupDn);
       } catch (err: unknown) {
         return status(500, { success: false, message: String(err) });
       }
@@ -236,11 +245,19 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
 
     .post('/groups/delete', async ({ body }) => {
       try {
-        return await LdapAdminService.deleteGroup(body.serverId, body.groupCn);
+        return await LdapAdminService.deleteGroup(body.serverId, body.groupCn, body.groupDn);
       } catch (err: unknown) {
         return status(500, { success: false, message: String(err) });
       }
     }, { body: 'ldap.DeleteGroup' })
+
+    .post('/lock-account', async ({ body }) => {
+      try {
+        return await LdapAdminService.lockAccountTimed(body.serverId, body.uid, body.durationMinutes);
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { body: 'ldap.LockAccount' })
 
     .post('/test-login', async ({ body }) => {
       try {

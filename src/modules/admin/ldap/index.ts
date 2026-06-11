@@ -22,7 +22,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         const s = await LdapAdminService.getServerStatus(params.serverId);
         return { success: true, status: s };
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     })
 
@@ -33,7 +33,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         const users = await LdapAdminService.getUsers(params.serverId);
         return { success: true, users };
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err), users: [] });
+        return status(500, { success: false, message: ldapErrorMessage(err), users: [] });
       }
     })
 
@@ -46,7 +46,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         if (!user) return status(404, { success: false, message: 'ไม่พบผู้ใช้งาน' });
         return { success: true, user, accountStatus };
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     })
 
@@ -56,7 +56,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         if (!s) return status(404, { success: false, message: 'ไม่พบผู้ใช้งาน' });
         return { success: true, status: s };
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     })
 
@@ -66,7 +66,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.updateAccountStatus(body.serverId, body.uid, body.action);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.AccountAction' })
 
@@ -88,7 +88,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           targetOuDn:           body.targetOuDn
         });
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.CreateSingleUser' })
 
@@ -103,7 +103,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           body.generateMissingPasswords ?? false
         );
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.CreateMultipleUsers' })
 
@@ -120,7 +120,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           newPassword:       body.newPassword
         });
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.UpdateUser' })
 
@@ -128,7 +128,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.changeAdPassword(body.serverId, body.uid, body.newPassword);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.ChangePassword' })
 
@@ -138,7 +138,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           return status(400, { success: false, message: 'UID ที่กรอกไม่ตรงกัน' });
         return await LdapAdminService.deleteUser(body.serverId, body.uid);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.DeleteUser' })
 
@@ -149,7 +149,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         const events = await LdapAdminService.getEvents(params.serverId);
         return { success: true, events };
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err), events: [] });
+        return status(500, { success: false, message: ldapErrorMessage(err), events: [] });
       }
     })
 
@@ -157,7 +157,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.createEvent(body.serverId, body.eventName, body.eventNumber);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.CreateEvent' })
 
@@ -165,7 +165,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.renameEvent(body.serverId, body.oldName, body.newName);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.RenameEvent' })
 
@@ -175,7 +175,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           body.serverId, body.eventName, body.oldNumber, body.newNumber
         );
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.RenameEventNumber' })
 
@@ -183,7 +183,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.deleteEvent(body.serverId, body.eventName);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.DeleteEvent' })
 
@@ -193,7 +193,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           body.serverId, body.eventName, body.eventNumber
         );
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.EventNumber' })
 
@@ -203,7 +203,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           body.serverId, body.eventName, body.eventNumber
         );
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.EventNumber' })
 
@@ -214,7 +214,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         const groups = await LdapAdminService.getUserGroups(params.serverId, params.uid);
         return { success: true, groups };
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err), groups: [] });
+        return status(500, { success: false, message: ldapErrorMessage(err), groups: [] });
       }
     })
 
@@ -223,7 +223,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
         const groups = await LdapAdminService.getGroups(params.serverId);
         return { success: true, groups };
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err), groups: [] });
+        return status(500, { success: false, message: ldapErrorMessage(err), groups: [] });
       }
     })
 
@@ -231,7 +231,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.addMembersToGroup(body.serverId, body.groupCn, body.memberDns, body.groupDn);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.GroupMembers' })
 
@@ -239,7 +239,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.removeMembersFromGroup(body.serverId, body.groupCn, body.memberDns, body.groupDn);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.GroupMembers' })
 
@@ -247,7 +247,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.deleteGroup(body.serverId, body.groupCn, body.groupDn);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.DeleteGroup' })
 
@@ -255,7 +255,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.lockAccountTimed(body.serverId, body.uid, body.durationMinutes);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.LockAccount' })
 
@@ -263,7 +263,7 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       try {
         return await LdapAdminService.testLogin(body.serverId, body.username, body.password);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.TestLogin' })
 

@@ -239,17 +239,22 @@ function generateRandomPassword(length = 12): string {
   const all = uppercase + lowercase + numbers + special;
 
   let password = '';
-  password += uppercase[Math.floor(Math.random() * uppercase.length)];
-  password += lowercase[Math.floor(Math.random() * lowercase.length)];
-  password += numbers[Math.floor(Math.random() * numbers.length)];
-  password += special[Math.floor(Math.random() * special.length)];
+  password += uppercase[randomInt(uppercase.length)];
+  password += lowercase[randomInt(lowercase.length)];
+  password += numbers[randomInt(numbers.length)];
+  password += special[randomInt(special.length)];
 
   for (let i = 4; i < length; i++) {
-    password += all[Math.floor(Math.random() * all.length)];
+    password += all[randomInt(all.length)];
   }
 
-  // Shuffle
-  return password.split('').sort(() => Math.random() - 0.5).join('');
+  // Fisher-Yates shuffle using crypto randomInt
+  const chars = password.split('');
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = randomInt(i + 1);
+    [chars[i], chars[j]] = [chars[j], chars[i]];
+  }
+  return chars.join('');
 }
 
 /** Map raw LDAP/network errors to Thai-language human-readable messages. Always appends original message. */
@@ -270,6 +275,42 @@ export function ldapErrorMessage(err: unknown): string {
   if (msg.includes('code: 19') || msg.toLowerCase().includes('constraint violation'))
     return `ค่าไม่ถูกต้องตาม AD policy (เช่น password policy): ${msg}`;
   return `เกิดข้อผิดพลาด LDAP: ${msg}`;
+}
+
+/** Map a raw AD search entry to a ProcessedLdapUser. */
+function mapAdEntryToUser(
+  entry: any,
+  serverId: string,
+  opts: { activity?: string; round?: string } = {}
+): ProcessedLdapUser {
+  const dn = entry.dn || '';
+  const samAccountName = String(entry.sAMAccountName || '');
+  const displayName = String(entry.displayName || '');
+  const cn = String(entry.cn || displayName);
+  const sn = String(entry.sn || '');
+  const accountStatus = parseAdAccountStatus(entry);
+  return {
+    uid: samAccountName,
+    sAMAccountName: samAccountName,
+    userPrincipalName: String(entry.userPrincipalName || ''),
+    cn,
+    sn,
+    givenName: String(entry.givenName || ''),
+    displayName,
+    mail: String(entry.mail || ''),
+    dn,
+    userAccountControl: parseInt(String(entry.userAccountControl || '512')),
+    lockoutTime: String(entry.lockoutTime || '0'),
+    accountExpires: String(entry.accountExpires || '9223372036854775807'),
+    badPwdCount: parseInt(String(entry.badPwdCount || '0')),
+    lastLogon: String(entry.lastLogon || '0'),
+    pwdLastSet: String(entry.pwdLastSet || '0'),
+    fullName: displayName || `${cn} ${sn}`.trim(),
+    activity: opts.activity ?? parseRoleFromDN(dn),
+    round: opts.round ?? parseDepartmentFromDN(dn),
+    serverId,
+    accountStatus
+  };
 }
 
 /** Return full OU/group tree from the server's baseDn (max depth 10). */
@@ -371,39 +412,7 @@ export async function getUsers(serverId: string): Promise<ProcessedLdapUser[]> {
         paged: { pageSize: 500 }
       });
 
-      return result.searchEntries.map(entry => {
-        const dn = entry.dn || '';
-        const role = parseRoleFromDN(dn);
-        const department = parseDepartmentFromDN(dn);
-        const displayName = String(entry.displayName || '');
-        const cn = String(entry.cn || displayName);
-        const sn = String(entry.sn || '');
-        const samAccountName = String(entry.sAMAccountName || '');
-        const accountStatus = parseAdAccountStatus(entry);
-
-        return {
-          uid: samAccountName,
-          sAMAccountName: samAccountName,
-          userPrincipalName: String(entry.userPrincipalName || ''),
-          cn,
-          sn,
-          givenName: String(entry.givenName || ''),
-          displayName,
-          mail: String(entry.mail || ''),
-          dn,
-          userAccountControl: parseInt(String(entry.userAccountControl || '512')),
-          lockoutTime: String(entry.lockoutTime || '0'),
-          accountExpires: String(entry.accountExpires || '9223372036854775807'),
-          badPwdCount: parseInt(String(entry.badPwdCount || '0')),
-          lastLogon: String(entry.lastLogon || '0'),
-          pwdLastSet: String(entry.pwdLastSet || '0'),
-          fullName: displayName || `${cn} ${sn}`.trim(),
-          activity: role,
-          round: department,
-          serverId,
-          accountStatus
-        };
-      });
+      return result.searchEntries.map(entry => mapAdEntryToUser(entry, serverId));
 
     } else {
       // ── OpenLDAP (Identitium) ──
@@ -1786,37 +1795,9 @@ export async function getServiceAccounts(serverId: string): Promise<ProcessedLda
       paged: { pageSize: 500 }
     });
 
-    return result.searchEntries.map(entry => {
-      const dn = entry.dn || '';
-      const samAccountName = String(entry.sAMAccountName || '');
-      const displayName = String(entry.displayName || '');
-      const cn = String(entry.cn || displayName);
-      const sn = String(entry.sn || '');
-      const accountStatus = parseAdAccountStatus(entry);
-
-      return {
-        uid: samAccountName,
-        sAMAccountName: samAccountName,
-        userPrincipalName: String(entry.userPrincipalName || ''),
-        cn,
-        sn,
-        givenName: String(entry.givenName || ''),
-        displayName,
-        mail: String(entry.mail || ''),
-        dn,
-        description: String((entry as any).description || ''),
-        userAccountControl: parseInt(String(entry.userAccountControl || '512')),
-        lockoutTime: String(entry.lockoutTime || '0'),
-        accountExpires: String(entry.accountExpires || '9223372036854775807'),
-        badPwdCount: parseInt(String(entry.badPwdCount || '0')),
-        lastLogon: String(entry.lastLogon || '0'),
-        pwdLastSet: String(entry.pwdLastSet || '0'),
-        fullName: displayName || `${cn} ${sn}`.trim(),
-        activity: 'Service Account',
-        round: 'Service Accounts',
-        serverId,
-        accountStatus
-      };
-    });
+    return result.searchEntries.map(entry => ({
+      ...mapAdEntryToUser(entry, serverId, { activity: 'Service Account', round: 'Service Accounts' }),
+      description: String((entry as any).description || '')
+    }));
   });
 }

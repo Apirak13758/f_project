@@ -20,18 +20,13 @@ export const authMacro = new Elysia({ name: 'auth-macro' })
     resolve: async ({ jwt, bearer, cookie: { token: tokenCookie } }: any) => {
       const token = bearer || tokenCookie?.value;
 
-      console.log('[AUTH_MACRO] isAuth resolve called. hasBearer:', !!bearer, 'hasCookie:', !!tokenCookie?.value);
-
       if (!token) {
-        console.warn('[AUTH_MACRO] No token provided');
         return status(401, 'Unauthorized: No token provided');
       }
 
       const payload = await jwt.verify(token);
-      console.log('[AUTH_MACRO] jwt.verify result:', payload === false ? 'FALSE (invalid/expired)' : JSON.stringify(payload));
 
       if (!payload) {
-        console.warn('[AUTH_MACRO] Token failed verification');
         return status(401, 'Unauthorized: Invalid or expired token');
       }
 
@@ -40,15 +35,11 @@ export const authMacro = new Elysia({ name: 'auth-macro' })
         columns: { role: true, status: true }
       });
 
-      console.log('[AUTH_MACRO] DB user lookup for uid:', payload.uid, '→', dbUser);
-
       if (!dbUser) {
-        console.warn('[AUTH_MACRO] User not found in DB for uid:', payload.uid);
         return status(401, 'Unauthorized: User not found');
       }
 
       if (dbUser.status !== 'NORMAL') {
-        console.warn('[AUTH_MACRO] User status not NORMAL:', dbUser.status);
         return status(403, 'Forbidden: Account is not active');
       }
 

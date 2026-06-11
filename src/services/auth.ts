@@ -1,7 +1,6 @@
 import { Client } from 'ldapts';
 import { db } from '../db/index';
 import { users } from '../db/schema';
-import { eq } from 'drizzle-orm';
 
 // Environment logic
 const LDAP_URL = process.env.LDAP_URL!;
@@ -30,9 +29,10 @@ export const authenticateUser = async (username: string, password: string, ipAdd
         client = new Client({ url: LDAP_URL });
         await client.bind(LDAP_BIND_DN, LDAP_BIND_PASSWORD);
         
-        // Find user by SAMAccountName
+        // Find user by SAMAccountName — escape LDAP filter special chars
+        const safeUsername = username.replace(/[*\(\)\\]/g, '');
         const searchResult = await client.search(LDAP_BASE_DN, {
-            filter: `(sAMAccountName=${username})`,
+            filter: `(sAMAccountName=${safeUsername})`,
             scope: 'sub',
             attributes: ['displayName', 'sAMAccountName', 'dn']
         });
@@ -58,7 +58,7 @@ export const authenticateUser = async (username: string, password: string, ipAdd
         // UPSERT INTO POSTGRESQL (users table)
         let dbRole: 'USER' | 'STAFF' | 'ADMIN' = 'USER';
         if (roleStr === 'Staff' || roleStr === 'Lecturer') dbRole = 'STAFF';
-        
+
         let firstname = displayName;
         let lastname = '';
         if (displayName.includes(' ')) {
@@ -67,37 +67,30 @@ export const authenticateUser = async (username: string, password: string, ipAdd
             lastname = parts.slice(1).join(' ');
         }
 
-        const dbUserList = await db.select().from(users).where(eq(users.username, username)).limit(1);
-        let userResult;
-
-        if (dbUserList.length > 0) {
-            // Update existing
-            const updateResult = await db.update(users)
-                .set({
+        const [userResult] = await db
+            .insert(users)
+            .values({
+                username,
+                password: 'LDAP_USER',
+                hash: 'LDAP_USER',
+                firstname,
+                lastname,
+                role: dbRole,
+                status: 'NORMAL',
+                lastSeen: new Date(),
+                lastIp: ipAddress
+            })
+            .onConflictDoUpdate({
+                target: users.username,
+                set: {
                     firstname,
                     lastname,
                     lastSeen: new Date(),
-                    lastIp: ipAddress
-                })
-                .where(eq(users.username, username))
-                .returning();
-            userResult = updateResult[0];
-        } else {
-            // Insert new
-            const insertResult = await db.insert(users)
-                .values({
-                    username,
-                    password: 'LDAP_USER',
-                    hash: 'LDAP_USER',
-                    firstname,
-                    lastname,
-                    role: dbRole,
-                    status: 'NORMAL',
-                    lastSeen: new Date(),
-                    lastIp: ipAddress
-                }).returning();
-            userResult = insertResult[0];
-        }
+                    lastIp: ipAddress,
+                    updatedAt: new Date()
+                }
+            })
+            .returning();
 
         return {
             id: username,
@@ -159,8 +152,9 @@ export const getADUserDisplayName = async (username: string): Promise<string | n
     try {
         client = new Client({ url: LDAP_URL });
         await client.bind(LDAP_BIND_DN, LDAP_BIND_PASSWORD);
+        const safeUser = username.replace(/[*\(\)\\]/g, '');
         const searchResult = await client.search(LDAP_BASE_DN, {
-            filter: `(sAMAccountName=${username})`,
+            filter: `(sAMAccountName=${safeUser})`,
             scope: 'sub',
             attributes: ['displayName']
         });

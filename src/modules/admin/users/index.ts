@@ -2,6 +2,7 @@ import { Elysia, status } from 'elysia';
 import { authMacro } from '../../../guards/auth.macro';
 import { AdminUsersModel } from './model';
 import { AdminUserService } from './service';
+import { ldapErrorMessage } from '../../../services/ldap.service';
 
 export const adminUsersModule = new Elysia({ prefix: '/admin/users' })
   .use(authMacro)
@@ -16,7 +17,7 @@ export const adminUsersModule = new Elysia({ prefix: '/admin/users' })
       } catch (err: unknown) {
         return status(500, {
           success: false,
-          message: String(err),
+          message: ldapErrorMessage(err),
           data: [],
           pagination: { currentPage: 1, totalPages: 1, totalCount: 0, pageSize: 20 }
         });
@@ -27,7 +28,7 @@ export const adminUsersModule = new Elysia({ prefix: '/admin/users' })
       try {
         return await AdminUserService.changeRole(body.username, body.role);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'admin.users.ChangeRoleBody' })
 
@@ -35,7 +36,7 @@ export const adminUsersModule = new Elysia({ prefix: '/admin/users' })
       try {
         return await AdminUserService.changeStatus(body.username, body.status);
       } catch (err: unknown) {
-        return status(500, { success: false, message: String(err) });
+        return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'admin.users.ChangeStatusBody' })
   );

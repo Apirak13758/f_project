@@ -107,6 +107,5 @@ export const ssoModule = new Elysia()
     const token = await jwt.sign(payload);
     const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
 
-    console.log('[SSO/COMPLETE] Session token issued for:', username, '| uid:', dbUser.uid);
     return redirect(`${frontendOrigin}/auth/complete?token=${encodeURIComponent(token)}`);
   });

@@ -3,6 +3,7 @@ import { authMacro } from '../../../guards/auth.macro';
 import { LdapAdminModel } from './model';
 import { LdapAdminService } from './service';
 import { ldapErrorMessage } from '../../../services/ldap.service';
+import { insertLog } from '../../../services/log.service';
 
 export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
   .use(authMacro)
@@ -62,9 +63,11 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
 
     // ── Account actions ──
 
-    .post('/account-action', async ({ body }) => {
+    .post('/account-action', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.updateAccountStatus(body.serverId, body.uid, body.action);
+        const result = await LdapAdminService.updateAccountStatus(body.serverId, body.uid, body.action);
+        if (result.success) await insertLog(authUser.uid, 'account_action', { serverId: body.serverId, uid: body.uid, action: body.action });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
@@ -72,9 +75,9 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
 
     // ── User write operations ──
 
-    .post('/create/single', async ({ body }) => {
+    .post('/create/single', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.createSingleUser(body.serverId, {
+        const result = await LdapAdminService.createSingleUser(body.serverId, {
           uid:                  body.uid,
           cn:                   body.cn,
           sn:                   body.sn,
@@ -87,14 +90,16 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           expireDate:           body.expireDate,
           targetOuDn:           body.targetOuDn
         });
+        if (result.success) await insertLog(authUser.uid, 'create_ldap_user', { serverId: body.serverId, uid: body.uid, cn: body.cn, mail: body.mail });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.CreateSingleUser' })
 
-    .post('/create/multiple', async ({ body }) => {
+    .post('/create/multiple', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.createMultipleUsers(
+        const result = await LdapAdminService.createMultipleUsers(
           body.serverId,
           body.users,
           body.activityName,
@@ -102,14 +107,16 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           body.defaultExpireDate,
           body.generateMissingPasswords ?? false
         );
+        if (result.success) await insertLog(authUser.uid, 'create_ldap_users_bulk', { serverId: body.serverId, count: body.users.length });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.CreateMultipleUsers' })
 
-    .post('/update', async ({ body }) => {
+    .post('/update', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.updateUser(body.serverId, {
+        const result = await LdapAdminService.updateUser(body.serverId, {
           uid:               body.uid,
           cn:                body.cn,
           sn:                body.sn,
@@ -119,24 +126,30 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
           passwordResetType: body.passwordResetType,
           newPassword:       body.newPassword
         });
+        if (result.success) await insertLog(authUser.uid, 'update_ldap_user', { serverId: body.serverId, uid: body.uid });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.UpdateUser' })
 
-    .post('/change-password', async ({ body }) => {
+    .post('/change-password', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.changeAdPassword(body.serverId, body.uid, body.newPassword);
+        const result = await LdapAdminService.changeAdPassword(body.serverId, body.uid, body.newPassword);
+        if (result.success) await insertLog(authUser.uid, 'change_password', { serverId: body.serverId, uid: body.uid });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.ChangePassword' })
 
-    .post('/delete', async ({ body }) => {
+    .post('/delete', async ({ body, authUser }) => {
       try {
         if (body.uid !== body.confirmUid)
           return status(400, { success: false, message: 'UID ที่กรอกไม่ตรงกัน' });
-        return await LdapAdminService.deleteUser(body.serverId, body.uid);
+        const result = await LdapAdminService.deleteUser(body.serverId, body.uid);
+        if (result.success) await insertLog(authUser.uid, 'delete_ldap_user', { serverId: body.serverId, uid: body.uid });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
@@ -227,33 +240,50 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       }
     })
 
-    .post('/groups/add-members', async ({ body }) => {
+    .get('/groups-names/:serverId', async ({ params }) => {
       try {
-        return await LdapAdminService.addMembersToGroup(body.serverId, body.groupCn, body.memberDns, body.groupDn);
+        const groups = await LdapAdminService.getGroupNames(params.serverId);
+        return { success: true, groups };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err), groups: [] });
+      }
+    })
+
+    .post('/groups/add-members', async ({ body, authUser }) => {
+      try {
+        const result = await LdapAdminService.addMembersToGroup(body.serverId, body.groupCn, body.memberDns, body.groupDn);
+        if (result.success) await insertLog(authUser.uid, 'add_group_members', { serverId: body.serverId, groupCn: body.groupCn, count: body.memberDns.length });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.GroupMembers' })
 
-    .post('/groups/remove-members', async ({ body }) => {
+    .post('/groups/remove-members', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.removeMembersFromGroup(body.serverId, body.groupCn, body.memberDns, body.groupDn);
+        const result = await LdapAdminService.removeMembersFromGroup(body.serverId, body.groupCn, body.memberDns, body.groupDn);
+        if (result.success) await insertLog(authUser.uid, 'remove_group_members', { serverId: body.serverId, groupCn: body.groupCn, count: body.memberDns.length });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.GroupMembers' })
 
-    .post('/groups/delete', async ({ body }) => {
+    .post('/groups/delete', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.deleteGroup(body.serverId, body.groupCn, body.groupDn);
+        const result = await LdapAdminService.deleteGroup(body.serverId, body.groupCn, body.groupDn);
+        if (result.success) await insertLog(authUser.uid, 'delete_group', { serverId: body.serverId, groupCn: body.groupCn });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.DeleteGroup' })
 
-    .post('/lock-account', async ({ body }) => {
+    .post('/lock-account', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.lockAccountTimed(body.serverId, body.uid, body.durationMinutes);
+        const result = await LdapAdminService.lockAccountTimed(body.serverId, body.uid, body.durationMinutes);
+        if (result.success) await insertLog(authUser.uid, 'lock_account', { serverId: body.serverId, uid: body.uid, durationMinutes: body.durationMinutes });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
@@ -330,19 +360,23 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       }
     })
 
-    .post('/create/service-account', async ({ body }) => {
+    .post('/create/service-account', async ({ body, authUser }) => {
       try {
-        return await LdapAdminService.createServiceAccount(body.serverId, body.name, body.description ?? '');
+        const result = await LdapAdminService.createServiceAccount(body.serverId, body.name, body.description ?? '');
+        if (result.success) await insertLog(authUser.uid, 'create_service_account', { serverId: body.serverId, sam: body.name });
+        return result;
       } catch (err: any) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'ldap.CreateServiceAccount' })
 
-    .post('/delete/service-account', async ({ body }) => {
+    .post('/delete/service-account', async ({ body, authUser }) => {
       try {
         if (body.sam !== body.confirmSam)
           return status(400, { success: false, message: 'sAMAccountName ที่กรอกไม่ตรงกัน' });
-        return await LdapAdminService.deleteServiceAccount(body.serverId, body.sam);
+        const result = await LdapAdminService.deleteServiceAccount(body.serverId, body.sam);
+        if (result.success) await insertLog(authUser.uid, 'delete_service_account', { serverId: body.serverId, sam: body.sam });
+        return result;
       } catch (err: any) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }

@@ -1436,6 +1436,42 @@ export async function getGroups(serverId: string): Promise<{ cn: string; dn: str
   });
 }
 
+/** Lightweight group list — cn + dn only, no member loading. Use for dropdowns/selectors. */
+export async function getGroupNames(serverId: string): Promise<{ cn: string; dn: string }[]> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  return withLdapClient(server, async (client) => {
+    if (server.directoryType === 'openldap') {
+      await ensureGroupsOU(client, server);
+      const groupsDn = `ou=Groups,${server.baseDn}`;
+      let result;
+      try {
+        result = await client.search(groupsDn, {
+          scope: 'one',
+          filter: '(objectClass=groupOfNames)',
+          attributes: ['cn']
+        });
+      } catch {
+        return [];
+      }
+      return result.searchEntries.map(entry => ({ cn: String(entry.cn || ''), dn: entry.dn }));
+    } else {
+      let result;
+      try {
+        result = await client.search(server.baseDn, {
+          scope: 'sub',
+          filter: '(objectClass=group)',
+          attributes: ['cn']
+        });
+      } catch {
+        return [];
+      }
+      return result.searchEntries.map(entry => ({ cn: String(entry.cn || ''), dn: entry.dn }));
+    }
+  });
+}
+
 /** Get groups a specific user belongs to */
 export async function getUserGroups(
   serverId: string,

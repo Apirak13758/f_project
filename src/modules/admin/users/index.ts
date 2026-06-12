@@ -3,6 +3,7 @@ import { authMacro } from '../../../guards/auth.macro';
 import { AdminUsersModel } from './model';
 import { AdminUserService } from './service';
 import { ldapErrorMessage } from '../../../services/ldap.service';
+import { insertLog } from '../../../services/log.service';
 
 export const adminUsersModule = new Elysia({ prefix: '/admin/users' })
   .use(authMacro)
@@ -24,17 +25,21 @@ export const adminUsersModule = new Elysia({ prefix: '/admin/users' })
       }
     }, { query: 'admin.users.UserListQuery' })
 
-    .patch('/role', async ({ body }) => {
+    .patch('/role', async ({ body, authUser }) => {
       try {
-        return await AdminUserService.changeRole(body.username, body.role);
+        const result = await AdminUserService.changeRole(body.username, body.role);
+        if (result.success) await insertLog(authUser.uid, 'change_user_role', { username: body.username, role: body.role });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'admin.users.ChangeRoleBody' })
 
-    .patch('/status', async ({ body }) => {
+    .patch('/status', async ({ body, authUser }) => {
       try {
-        return await AdminUserService.changeStatus(body.username, body.status);
+        const result = await AdminUserService.changeStatus(body.username, body.status);
+        if (result.success) await insertLog(authUser.uid, 'change_user_status', { username: body.username, status: body.status });
+        return result;
       } catch (err: unknown) {
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }

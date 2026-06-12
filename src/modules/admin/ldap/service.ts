@@ -118,6 +118,7 @@ export abstract class LdapAdminService {
 
   // ── Group management ──
   static getGroups(serverId: string)            { return ldapService.getGroups(serverId); }
+  static getGroupNames(serverId: string)        { return ldapService.getGroupNames(serverId); }
   static getUserGroups(serverId: string, uid: string) {
     return ldapService.getUserGroups(serverId, uid);
   }

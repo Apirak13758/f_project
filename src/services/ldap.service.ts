@@ -591,7 +591,7 @@ export async function updateAccountStatus(
 
     const attrs = server.directoryType === 'ad'
       ? ['dn', 'userAccountControl', 'lockoutTime', 'badPwdCount', 'lastLogon', 'pwdLastSet', 'accountExpires']
-      : ['dn', 'shadowExpire'];
+      : ['dn', 'shadowExpire', 'objectClass'];
 
     const result = await client.search(server.baseDn, { scope: 'sub', filter, attributes: attrs });
     if (result.searchEntries.length === 0) throw new Error(`ไม่พบผู้ใช้: ${uid}`);
@@ -614,7 +614,12 @@ export async function updateAccountStatus(
 
       await client.modify(userDn, modifications);
     } else {
-      // OpenLDAP: use shadowExpire
+      // OpenLDAP: shadowExpire requires shadowAccount objectClass — add it if missing
+      const objectClasses = [entry.objectClass].flat().map(String);
+      if (!objectClasses.map(c => c.toLowerCase()).includes('shadowaccount')) {
+        await client.modify(userDn, [mkChange('add', 'objectClass', 'shadowAccount')]);
+      }
+
       if (action === 'disable') {
         await client.modify(userDn, [mkChange('replace', 'shadowExpire', '-1')]);
       } else if (action === 'enable') {

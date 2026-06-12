@@ -45,13 +45,15 @@ export abstract class LdapAdminService {
     return ldapService.getAccountStatus(serverId, uid);
   }
 
-  // ── Account actions (no cache invalidation — doesn't change user list shape) ──
-  static updateAccountStatus(
+  // ── Account actions — invalidate cache so accountStatus reflects new state ──
+  static async updateAccountStatus(
     serverId: string,
     uid: string,
     action: 'enable' | 'disable' | 'unlock'
   ) {
-    return ldapService.updateAccountStatus(serverId, uid, action);
+    const result = await ldapService.updateAccountStatus(serverId, uid, action);
+    if (result.success) LdapAdminService.invalidateUserCache(serverId);
+    return result;
   }
 
   // ── User write operations (all invalidate the user cache) ──

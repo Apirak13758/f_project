@@ -34,6 +34,12 @@ const app = new Elysia()
   .use(ldapAdminModule)     // /admin/ldap/* (protected: ADMIN only)
   .use(adminUsersModule)    // /admin/users/* (protected: ADMIN only)
 
+  .onError(({ error, set }) => {
+    console.error('[GLOBAL] Unhandled error:', error);
+    set.status = 500;
+    return { success: false, message: 'An unexpected error occurred. Please try again.' };
+  })
+
   .listen(3000);
 
 console.log(

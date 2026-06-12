@@ -76,7 +76,7 @@ async function withLdapsClient<T>(
   const client = new Client({
     url: ldapsUrl,
     connectTimeout: 10000,
-    tlsOptions: { rejectUnauthorized: false }
+    tlsOptions: { rejectUnauthorized: process.env.NODE_ENV === 'production' }
   });
   try {
     await client.bind(server.bindDn, server.bindPassword);
@@ -275,6 +275,14 @@ export function ldapErrorMessage(err: unknown): string {
   if (msg.includes('code: 19') || msg.toLowerCase().includes('constraint violation'))
     return `ค่าไม่ถูกต้องตาม AD policy (เช่น password policy): ${msg}`;
   return `เกิดข้อผิดพลาด LDAP: ${msg}`;
+}
+
+/** Validate a value intended for use as a DN component (RDN value). Throws if dangerous chars found. */
+function validateDnComponent(value: string, label: string): string {
+  if (/[,+="\\<>;]/.test(value)) {
+    throw new Error(`${label} มีอักขระที่ไม่อนุญาตใน DN: "${value}"`);
+  }
+  return value;
 }
 
 /** Map a raw AD search entry to a ProcessedLdapUser. */
@@ -1195,7 +1203,7 @@ export async function createEvent(
   return withLdapClient(server, async (client) => {
     await ensureBaseEventsOU(client, server);
 
-    const eventOuDn = `ou=${eventName},ou=Events,${server.baseDn}`;
+    const eventOuDn = `ou=${validateDnComponent(eventName, 'eventName')},ou=Events,${server.baseDn}`;
     try {
       await client.add(eventOuDn, { objectClass: ['organizationalUnit'], ou: eventName });
     } catch (e: any) {
@@ -1232,14 +1240,16 @@ export async function createEventNumber(
   if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
 
   return withLdapClient(server, async (client) => {
-    const numberOuDn = `ou=${eventNumber},ou=${eventName},ou=Events,${server.baseDn}`;
+    const safeEventName = validateDnComponent(eventName, 'eventName');
+    const safeEventNumber = validateDnComponent(eventNumber, 'eventNumber');
+    const numberOuDn = `ou=${safeEventNumber},ou=${safeEventName},ou=Events,${server.baseDn}`;
     try {
-      await client.add(numberOuDn, { objectClass: ['organizationalUnit'], ou: eventNumber });
+      await client.add(numberOuDn, { objectClass: ['organizationalUnit'], ou: safeEventNumber });
     } catch (e: any) {
       if (!e.message?.includes('68') && !e.message?.includes('0x44') && !e.message?.toLowerCase().includes('already exists')) throw e;
     }
-    await createGroupForEvent(client, server, eventName, eventNumber);
-    return { success: true, message: `สร้าง Event Number "${eventNumber}" ใน "${eventName}" สำเร็จ` };
+    await createGroupForEvent(client, server, safeEventName, safeEventNumber);
+    return { success: true, message: `สร้าง Event Number "${safeEventNumber}" ใน "${safeEventName}" สำเร็จ` };
   });
 }
 
@@ -1255,8 +1265,8 @@ export async function renameEvent(
 
   return withLdapClient(server, async (client) => {
     const eventsDn = `ou=Events,${server.baseDn}`;
-    const oldOuDn = `ou=${oldName},${eventsDn}`;
-    const newOuDn = `ou=${newName},${eventsDn}`;
+    const oldOuDn = `ou=${validateDnComponent(oldName, 'oldName')},${eventsDn}`;
+    const newOuDn = `ou=${validateDnComponent(newName, 'newName')},${eventsDn}`;
 
     // Rename the OU (modifyDN handles all children automatically)
     await client.modifyDN(oldOuDn, newOuDn);
@@ -1266,7 +1276,7 @@ export async function renameEvent(
     try {
       const groupsResult = await client.search(groupsDn, {
         scope: 'one',
-        filter: `(cn=${oldName}*)`,
+        filter: `(cn=${oldName.replace(/[*\(\)\\]/g, '')}*)`,
         attributes: ['cn']
       });
       for (const entry of groupsResult.searchEntries) {
@@ -1297,8 +1307,9 @@ export async function renameEventNumber(
 
   return withLdapClient(server, async (client) => {
     const eventsDn = `ou=Events,${server.baseDn}`;
-    const oldOuDn = `ou=${oldNumber},ou=${eventName},${eventsDn}`;
-    const newOuDn = `ou=${newNumber},ou=${eventName},${eventsDn}`;
+    const safeEvent = validateDnComponent(eventName, 'eventName');
+    const oldOuDn = `ou=${validateDnComponent(oldNumber, 'oldNumber')},ou=${safeEvent},${eventsDn}`;
+    const newOuDn = `ou=${validateDnComponent(newNumber, 'newNumber')},ou=${safeEvent},${eventsDn}`;
 
     await client.modifyDN(oldOuDn, newOuDn);
 
@@ -1324,7 +1335,7 @@ export async function deleteEvent(
   if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
 
   return withLdapClient(server, async (client) => {
-    const eventOuDn = `ou=${eventName},ou=Events,${server.baseDn}`;
+    const eventOuDn = `ou=${validateDnComponent(eventName, 'eventName')},ou=Events,${server.baseDn}`;
 
     // Recursively delete all contents and the OU itself
     await deleteOUContentsAndSelf(client, eventOuDn);
@@ -1334,7 +1345,7 @@ export async function deleteEvent(
     try {
       const groupsResult = await client.search(groupsDn, {
         scope: 'one',
-        filter: `(cn=${eventName}*)`,
+        filter: `(cn=${eventName.replace(/[*\(\)\\]/g, '')}*)`,
         attributes: ['cn']
       });
       for (const entry of groupsResult.searchEntries) {
@@ -1359,13 +1370,15 @@ export async function deleteEventNumber(
   if (server.directoryType !== 'openldap') throw new Error('Events are only supported on OpenLDAP servers');
 
   return withLdapClient(server, async (client) => {
-    const numberOuDn = `ou=${eventNumber},ou=${eventName},ou=Events,${server.baseDn}`;
+    const safeEventName = validateDnComponent(eventName, 'eventName');
+    const safeEventNumber = validateDnComponent(eventNumber, 'eventNumber');
+    const numberOuDn = `ou=${safeEventNumber},ou=${safeEventName},ou=Events,${server.baseDn}`;
 
     // Delete all users in this OU, then the OU itself
     await deleteOUContentsAndSelf(client, numberOuDn);
 
     // Delete the associated group
-    const groupCn = `${eventName}${eventNumber}`;
+    const groupCn = `${safeEventName}${safeEventNumber}`;
     const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
     try { await client.del(groupDn); } catch { /* group may not exist */ }
 
@@ -1594,7 +1607,8 @@ export async function testLogin(serverId: string, username: string, password: st
     await adminClient.bind(server.bindDn, server.bindPassword);
 
     // Find user DN
-    const filter = server.directoryType === 'ad' ? `(sAMAccountName=${username})` : `(uid=${username})`;
+    const safeUsername = username.replace(/[*\(\)\\]/g, '');
+    const filter = server.directoryType === 'ad' ? `(sAMAccountName=${safeUsername})` : `(uid=${safeUsername})`;
     const searchResult = await adminClient.search(server.baseDn, {
       scope: 'sub',
       filter,
@@ -1769,7 +1783,7 @@ export async function deleteServiceAccount(
   return withLdapsClient(server, async (client) => {
     const result = await client.search(SERVICE_ACCOUNTS_OU, {
       scope: 'sub',
-      filter: `(&(objectClass=user)(sAMAccountName=${sam}))`,
+      filter: `(&(objectClass=user)(sAMAccountName=${sam.replace(/[*\(\)\\]/g, '')}))`,
       attributes: ['dn']
     });
     if (result.searchEntries.length === 0) throw new Error(`ไม่พบ service account: ${sam}`);

@@ -1,4 +1,5 @@
 import { Elysia, status } from 'elysia';
+import { randomBytes } from 'crypto';
 import { AuthentikAuth, type AuthentikUser } from '../../../lib/authentik';
 import { jwtPlugin } from '../../../plugins/jwt.plugin';
 import { db } from '../../../db';
@@ -11,6 +12,24 @@ function mapRole(groups: string[]): 'ADMIN' | 'STAFF' | 'USER' {
   if (g.some(s => /admin/i.test(s)))              return 'ADMIN';
   if (g.some(s => /staff|tech|support/i.test(s))) return 'STAFF';
   return 'USER';
+}
+
+// ─── One-time code store (S3 fix: prevents JWT appearing in browser URL/history) ─
+// Codes expire after 60 seconds; cleaned up lazily on each exchange attempt.
+
+const codeStore = new Map<string, { token: string; exp: number }>();
+
+function issueCode(token: string): string {
+  const code = randomBytes(32).toString('hex');
+  codeStore.set(code, { token, exp: Date.now() + 60_000 });
+  return code;
+}
+
+function redeemCode(code: string): string | null {
+  const entry = codeStore.get(code);
+  codeStore.delete(code); // one-time use regardless
+  if (!entry || Date.now() > entry.exp) return null;
+  return entry.token;
 }
 
 // ─── Authentik OIDC Plugin ────────────────────────────────────────────────────
@@ -28,7 +47,7 @@ const authentik = new AuthentikAuth({
   basePath:           '/sso',
   postLoginRedirect:  process.env.BACKEND_ORIGIN + '/auth/sso/complete',
   postLogoutRedirect: (process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173') + '/auth/logout-complete',
-  allowHttp:          true,
+  allowHttp:          process.env.NODE_ENV !== 'production',
   prompt:             'consent',
 });
 
@@ -40,72 +59,92 @@ export const ssoModule = new Elysia()
 
   .get('/sso/complete', async ({ user, jwt, redirect, set }) => {
     const ssoUser = user as AuthentikUser | null;
+    const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
 
     if (!ssoUser) {
       set.status = 401;
       return { success: false, message: 'SSO authentication failed — no user session.' };
     }
 
-    const username = ssoUser.preferred_username || ssoUser.sub;
-    const nameParts = ssoUser.name.trim().split(/\s+/);
-    const firstname = nameParts[0] ?? username;
-    const lastname  = nameParts.slice(1).join(' ') || '-';
-    const dbRole    = mapRole(ssoUser.groups);
+    try {
+      const username = ssoUser.preferred_username || ssoUser.sub;
+      const nameParts = ssoUser.name.trim().split(/\s+/);
+      const firstname = nameParts[0] ?? username;
+      const lastname  = nameParts.slice(1).join(' ') || '-';
+      const dbRole    = mapRole(ssoUser.groups);
 
-    // Upsert: create user on first SSO login, update name/lastSeen on subsequent logins.
-    // password/hash are set to placeholder — SSO users never use local auth.
-    // Role is only written on insert (onConflict doesn't overwrite manual role edits).
-    const [dbUser] = await db
-      .insert(users)
-      .values({
-        username,
-        password:  'SSO_MANAGED',
-        hash:      'SSO_MANAGED',
-        firstname,
-        lastname,
-        role:      dbRole,
-        status:    'NORMAL',
-        lastSeen:  new Date(),
-      })
-      .onConflictDoUpdate({
-        target: users.username,
-        set: {
+      // Upsert: create user on first SSO login, update name/lastSeen on subsequent logins.
+      // password/hash are set to placeholder — SSO users never use local auth.
+      // Role is only written on insert (onConflict doesn't overwrite manual role edits).
+      const [dbUser] = await db
+        .insert(users)
+        .values({
+          username,
+          password:  'SSO_MANAGED',
+          hash:      'SSO_MANAGED',
           firstname,
           lastname,
+          role:      dbRole,
+          status:    'NORMAL',
           lastSeen:  new Date(),
-          updatedAt: new Date(),
-        },
-      })
-      .returning({
-        uid:    users.uid,
-        role:   users.role,
-        status: users.status,
-      });
+        })
+        .onConflictDoUpdate({
+          target: users.username,
+          set: {
+            firstname,
+            lastname,
+            lastSeen:  new Date(),
+            updatedAt: new Date(),
+          },
+        })
+        .returning({
+          uid:    users.uid,
+          role:   users.role,
+          status: users.status,
+        });
 
-    if (!dbUser) {
-      console.error('[SSO/COMPLETE] DB upsert returned no row for:', username);
-      set.status = 500;
-      return { success: false, message: 'Failed to provision user account.' };
+      if (!dbUser) {
+        console.error('[SSO/COMPLETE] DB upsert returned no row');
+        return redirect(`${frontendOrigin}/login?error=service_unavailable`);
+      }
+
+      if (dbUser.status !== 'NORMAL') {
+        return redirect(`${frontendOrigin}/login?error=account_suspended`);
+      }
+
+      const payload = {
+        id:        username,
+        name:      ssoUser.name,
+        uid:       dbUser.uid,
+        role:      dbUser.role.toLowerCase(),
+        dbRole:    dbUser.role,
+        isAllowed: true,
+        exp:       Math.floor(Date.now() / 1000) + 8 * 3600,
+      };
+
+      const token = await jwt.sign(payload);
+      // Issue a short-lived one-time code instead of embedding the JWT in the URL.
+      // Frontend exchanges the code via GET /auth/sso/exchange to get the token.
+      const code = issueCode(token);
+      return redirect(`${frontendOrigin}/auth/complete?code=${code}`);
+
+    } catch (err) {
+      console.error('[SSO/COMPLETE] Unhandled error:', err);
+      return redirect(`${frontendOrigin}/login?error=service_unavailable`);
     }
+  })
 
-    if (dbUser.status !== 'NORMAL') {
-      console.warn('[SSO/COMPLETE] Account suspended for:', username);
-      set.status = 403;
-      return { success: false, message: 'Account is suspended. Contact administrator.' };
+  // Exchange a one-time code for the JWT. Called server-side from the frontend.
+  .get('/sso/exchange', ({ query, set }) => {
+    const code = query.code as string | undefined;
+    if (!code) {
+      set.status = 400;
+      return { success: false, message: 'Missing code parameter.' };
     }
-
-    const payload = {
-      id:        username,
-      name:      ssoUser.name,
-      uid:       dbUser.uid,          // actual UUID from DB — required by auth macro
-      role:      dbUser.role.toLowerCase(),
-      dbRole:    dbUser.role,
-      isAllowed: true,
-      exp:       Math.floor(Date.now() / 1000) + 8 * 3600,
-    };
-
-    const token = await jwt.sign(payload);
-    const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
-
-    return redirect(`${frontendOrigin}/auth/complete?token=${encodeURIComponent(token)}`);
+    const token = redeemCode(code);
+    if (!token) {
+      set.status = 401;
+      return { success: false, message: 'Invalid or expired code.' };
+    }
+    return { success: true, token };
   });

@@ -5,12 +5,25 @@ import { jwtPlugin, type JwtPayload } from '../plugins/jwt.plugin';
 import { db } from '../db';
 import { users } from '../db/schema';
 
-type DbRole = 'USER' | 'STAFF' | 'ADMIN';
+export type DbRole = 'USER' | 'LECTURER' | 'DEVELOPER' | 'SECURITY' | 'STAFF' | 'ITSUPPORT' | 'ADMIN';
+export type Feature = 'ldap' | 'email' | 'announcement' | 'logs' | 'policy';
 
 const ROLE_HIERARCHY: Record<DbRole, number> = {
-  USER: 0,
-  STAFF: 1,
-  ADMIN: 2
+  USER:      0,
+  LECTURER:  0,
+  DEVELOPER: 0,
+  SECURITY:  0,
+  STAFF:     1,
+  ITSUPPORT: 1,
+  ADMIN:     2,
+};
+
+const FEATURE_PERMISSIONS: Record<Feature, Set<DbRole>> = {
+  ldap:         new Set(['ITSUPPORT', 'ADMIN']),
+  email:        new Set(['ITSUPPORT', 'ADMIN']),
+  announcement: new Set(['ITSUPPORT', 'ADMIN']),
+  logs:         new Set(['ITSUPPORT', 'ADMIN']),
+  policy:       new Set(['ADMIN']),
 };
 
 export const authMacro = new Elysia({ name: 'auth-macro' })
@@ -57,6 +70,14 @@ export const authMacro = new Elysia({ name: 'auth-macro' })
       beforeHandle({ authUser }: { authUser: JwtPayload }) {
         const userLevel = ROLE_HIERARCHY[authUser.dbRole] ?? 0;
         if (userLevel < ROLE_HIERARCHY[minimumRole])
+          return status(403, 'Forbidden: Insufficient permissions');
+      }
+    })
+  })
+  .macro({
+    requireFeature: (feature: Feature) => ({
+      beforeHandle({ authUser }: { authUser: JwtPayload }) {
+        if (!FEATURE_PERMISSIONS[feature]?.has(authUser.dbRole))
           return status(403, 'Forbidden: Insufficient permissions');
       }
     })

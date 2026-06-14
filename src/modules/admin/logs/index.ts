@@ -6,7 +6,7 @@ import { AdminLogsService } from './service';
 export const adminLogsModule = new Elysia({ prefix: '/admin/logs' })
     .use(authMacro)
     .use(AdminLogsModel)
-    .guard({ isAuth: true, requireRole: 'ADMIN' }, (app) => app
+    .guard({ isAuth: true, requireFeature: 'logs' }, (app) => app
 
         .get('/', async ({ query }) => {
             try {

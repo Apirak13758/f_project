@@ -7,10 +7,16 @@ import { users } from '../../../db/schema';
 
 // ─── Role Mapping ─────────────────────────────────────────────────────────────
 
-function mapRole(groups: string[]): 'ADMIN' | 'STAFF' | 'USER' {
+type DbRole = 'USER' | 'LECTURER' | 'DEVELOPER' | 'SECURITY' | 'STAFF' | 'ITSUPPORT' | 'ADMIN';
+
+function mapRole(groups: string[]): DbRole {
   const g = groups.map(s => s.toLowerCase());
-  if (g.some(s => /admin/i.test(s)))              return 'ADMIN';
-  if (g.some(s => /staff|tech|support/i.test(s))) return 'STAFF';
+  if (g.some(s => /admin/i.test(s)))       return 'ADMIN';
+  if (g.some(s => /it.?support/i.test(s))) return 'ITSUPPORT';
+  if (g.some(s => /staff|tech/i.test(s)))  return 'STAFF';
+  if (g.some(s => /lecturer/i.test(s)))    return 'LECTURER';
+  if (g.some(s => /developer/i.test(s)))   return 'DEVELOPER';
+  if (g.some(s => /security/i.test(s)))    return 'SECURITY';
   return 'USER';
 }
 

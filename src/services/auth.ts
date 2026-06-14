@@ -10,15 +10,13 @@ const LDAP_BIND_PASSWORD = process.env.LDAP_BIND_PASSWORD!;
 
 // ── ROLE HELPER ──
 export const getRole = (dn: string) => {
-    if (dn.includes('Staff')) {
-        return 'Staff';
-    } else if (dn.includes('Lecturer')) {
-        return 'Lecturer';
-    } else if (dn.includes('Student')) {
-        return 'Student';
-    } else {
-        return 'Role Not Found';
-    }
+    if (dn.includes('ITSupport') || dn.includes('IT Support')) return 'ITSupport';
+    if (dn.includes('Developer')) return 'Developer';
+    if (dn.includes('Security'))  return 'Security';
+    if (dn.includes('Staff'))     return 'Staff';
+    if (dn.includes('Lecturer'))  return 'Lecturer';
+    if (dn.includes('Student'))   return 'Student';
+    return 'Role Not Found';
 };
 
 // ── MAIN AUTHENTICATION LOGIC ──
@@ -56,8 +54,13 @@ export const authenticateUser = async (username: string, password: string, ipAdd
         client = undefined;
         
         // UPSERT INTO POSTGRESQL (users table)
-        let dbRole: 'USER' | 'STAFF' | 'ADMIN' = 'USER';
-        if (roleStr === 'Staff' || roleStr === 'Lecturer') dbRole = 'STAFF';
+        type DbRole = 'USER' | 'LECTURER' | 'DEVELOPER' | 'SECURITY' | 'STAFF' | 'ITSUPPORT' | 'ADMIN';
+        let dbRole: DbRole = 'USER';
+        if (roleStr === 'Staff')     dbRole = 'STAFF';
+        else if (roleStr === 'Lecturer')  dbRole = 'LECTURER';
+        else if (roleStr === 'ITSupport') dbRole = 'ITSUPPORT';
+        else if (roleStr === 'Developer') dbRole = 'DEVELOPER';
+        else if (roleStr === 'Security')  dbRole = 'SECURITY';
 
         let firstname = displayName;
         let lastname = '';

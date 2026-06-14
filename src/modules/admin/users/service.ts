@@ -1,7 +1,7 @@
 import { getUsers, changeRole, changeStatus } from '../../../services/user-admin.service';
 import type { UserListQuery } from './model';
 
-type DbRole   = 'USER' | 'STAFF' | 'ADMIN';
+type DbRole   = 'USER' | 'LECTURER' | 'DEVELOPER' | 'SECURITY' | 'STAFF' | 'ITSUPPORT' | 'ADMIN';
 type DbStatus = 'NORMAL' | 'SUSPENDED' | 'BANNED' | 'NOLOGIN';
 
 /**

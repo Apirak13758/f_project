@@ -5,7 +5,8 @@ import { Elysia, t } from 'elysia';
 export const UserListQuery = t.Object({
   search:        t.Optional(t.String()),
   role:          t.Optional(t.Union([
-    t.Literal('USER'), t.Literal('STAFF'), t.Literal('ADMIN'), t.Literal('')
+    t.Literal('USER'), t.Literal('LECTURER'), t.Literal('DEVELOPER'),
+    t.Literal('SECURITY'), t.Literal('STAFF'), t.Literal('ITSUPPORT'), t.Literal('ADMIN'), t.Literal('')
   ])),
   status:        t.Optional(t.Union([
     t.Literal('NORMAL'), t.Literal('SUSPENDED'),
@@ -23,7 +24,10 @@ export type UserListQuery = typeof UserListQuery.static;
 
 export const ChangeRoleBody = t.Object({
   username: t.String(),
-  role:     t.Union([t.Literal('USER'), t.Literal('STAFF'), t.Literal('ADMIN')])
+  role:     t.Union([
+    t.Literal('USER'), t.Literal('LECTURER'), t.Literal('DEVELOPER'),
+    t.Literal('SECURITY'), t.Literal('STAFF'), t.Literal('ITSUPPORT'), t.Literal('ADMIN')
+  ])
 });
 export type ChangeRoleBody = typeof ChangeRoleBody.static;
 

@@ -9,8 +9,12 @@ export const JwtPayloadSchema = t.Object({
   role:      t.String(),   // AD role: 'Staff' | 'Lecturer' | 'Student'
   dbRole:    t.Union([
     t.Literal('USER'),
+    t.Literal('LECTURER'),
+    t.Literal('DEVELOPER'),
+    t.Literal('SECURITY'),
     t.Literal('STAFF'),
-    t.Literal('ADMIN')
+    t.Literal('ITSUPPORT'),
+    t.Literal('ADMIN'),
   ]),
   isAllowed: t.Boolean()
 });

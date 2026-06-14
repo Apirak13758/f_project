@@ -15,7 +15,15 @@ export const AuthUserPayload = t.Object({
   name:      t.String(),
   uid:       t.String(),
   role:      t.String(),
-  dbRole:    t.Union([t.Literal('USER'), t.Literal('STAFF'), t.Literal('ADMIN')]),
+  dbRole:    t.Union([
+    t.Literal('USER'),
+    t.Literal('LECTURER'),
+    t.Literal('DEVELOPER'),
+    t.Literal('SECURITY'),
+    t.Literal('STAFF'),
+    t.Literal('ITSUPPORT'),
+    t.Literal('ADMIN'),
+  ]),
   isAllowed: t.Boolean()
 });
 export type AuthUserPayload = typeof AuthUserPayload.static;

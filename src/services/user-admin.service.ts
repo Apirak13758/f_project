@@ -80,7 +80,7 @@ export async function getUsers(filters: UserListFilters): Promise<PaginatedResul
 }
 
 /** Change user role (by username, not UUID) */
-export async function changeRole(username: string, newRole: 'USER' | 'STAFF' | 'ADMIN') {
+export async function changeRole(username: string, newRole: 'USER' | 'LECTURER' | 'DEVELOPER' | 'SECURITY' | 'STAFF' | 'ITSUPPORT' | 'ADMIN') {
   const result = await db.update(users)
     .set({ role: newRole, updatedAt: new Date() })
     .where(eq(users.username, username))

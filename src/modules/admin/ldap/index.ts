@@ -8,8 +8,8 @@ import { insertLog } from '../../../services/log.service';
 export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
   .use(authMacro)
   .use(LdapAdminModel)
-  // All routes inside this guard require a valid JWT + ADMIN role
-  .guard({ isAuth: true, requireRole: 'ADMIN' }, (app) => app
+  // All routes inside this guard require a valid JWT + ldap feature access (ITSUPPORT or ADMIN)
+  .guard({ isAuth: true, requireFeature: 'ldap' }, (app) => app
 
     // ── Server management ──
 

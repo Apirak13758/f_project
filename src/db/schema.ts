@@ -19,7 +19,7 @@ import { sql } from 'drizzle-orm';
 
 // --- ENUMS DEFINITIONS ---
 
-export const userRoleEnum = pgEnum('user_role', ['USER', 'STAFF', 'ADMIN']);
+export const userRoleEnum = pgEnum('user_role', ['USER', 'LECTURER', 'DEVELOPER', 'SECURITY', 'STAFF', 'ITSUPPORT', 'ADMIN']);
 export const userStatusEnum = pgEnum('user_status', ['NORMAL', 'SUSPENDED', 'BANNED', 'NOLOGIN']);
 
 export const requestStatusEnum = pgEnum('request_status', ['pending', 'approved', 'rejected', 'returned', 'overdue']);

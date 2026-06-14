@@ -103,6 +103,8 @@ export interface CreateLdapUserRequest {
   cn: string;
   sn?: string;
   givenName?: string;
+  initials?: string;
+  title?: string;
   displayName?: string;
   mail: string;
   password: string;

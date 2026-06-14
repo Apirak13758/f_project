@@ -723,7 +723,7 @@ export async function createSingleUser(
 
     return withLdapsClient(server, async (client) => {
       // Step 1: create user account (disabled) — AD requires account disabled before password set
-      await client.add(userDn, {
+      const adAttrs: Record<string, any> = {
         objectClass: ['top', 'person', 'organizationalPerson', 'user'],
         cn: data.cn,
         sAMAccountName: samAccountName,
@@ -733,7 +733,10 @@ export async function createSingleUser(
         displayName: data.displayName || data.cn,
         mail: data.mail,
         userAccountControl: '514'  // NORMAL_ACCOUNT (512) | ACCOUNTDISABLE (2)
-      });
+      };
+      if (data.initials) adAttrs.initials = data.initials;
+      if (data.title)    adAttrs.personalTitle = data.title;
+      await client.add(userDn, adAttrs);
 
       // Step 2: set password (requires LDAPS)
       await client.modify(userDn, [
@@ -797,6 +800,8 @@ export async function createSingleUser(
       loginShell: '/bin/bash',
       shadowExpire: String(shadowExpire)
     };
+    if (data.initials) attributes.initials = data.initials;
+    if (data.title)    attributes.title     = data.title;
 
     await client.add(userDn, attributes);
 

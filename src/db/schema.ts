@@ -40,6 +40,8 @@ export const topologyCategoryEnum = pgEnum('topology_category', ['servers', 'sto
 export const topologyWireTypeEnum = pgEnum('topology_wire_type', ['lan', 'console', 'fiber_om1', 'fiber_om2', 'fiber_om3', 'fiber_om4', 'fiber_om5', 'fiber_sm']);
 export const topologyActionTypeEnum = pgEnum('topology_action_type', ['device_add', 'device_remove', 'device_move', 'device_edit', 'connection_add', 'connection_remove', 'connection_edit', 'project_edit']);
 
+export const broadcastStatusEnum = pgEnum('broadcast_status', ['draft', 'auto_draft', 'pending', 'processing', 'completed', 'failed', 'cancelled']);
+
 // --- TABLES DEFINITIONS ---
 
 // 1. Core System & Users
@@ -417,4 +419,46 @@ export const topologyActivityLog = pgTable('topology_activity_log', {
   userIdIdx: index('idx_tal_user_id').on(table.userId),
   actionTypeIdx: index('idx_tal_action_type').on(table.actionType),
   createdAtIdx: index('idx_tal_created_at').on(table.createdAt),
+}));
+
+// 5. Email Broadcast System
+export const emailBroadcasts = pgTable('email_broadcasts', {
+  id: serial('id').primaryKey(),
+  subject: varchar('subject', { length: 500 }).notNull(),
+  contentHtml: text('content_html'),
+  contentPlain: text('content_plain'),
+  recipients: jsonb('recipients'),
+  recipientCount: integer('recipient_count').default(0),
+  emailType: varchar('email_type', { length: 10 }).default('html'),
+  status: broadcastStatusEnum('status').default('draft'),
+  batchId: varchar('batch_id', { length: 50 }).unique(),
+  createdBy: varchar('created_by', { length: 100 }),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+  startedAt: timestamp('started_at'),
+  completedAt: timestamp('completed_at'),
+  sentCount: integer('sent_count').default(0),
+  failedCount: integer('failed_count').default(0),
+  errorMessage: text('error_message'),
+}, (table) => ({
+  statusIdx: index('idx_eb_status').on(table.status),
+  createdByIdx: index('idx_eb_created_by').on(table.createdBy),
+  createdAtIdx: index('idx_eb_created_at').on(table.createdAt),
+  batchIdIdx: index('idx_eb_batch_id').on(table.batchId),
+}));
+
+export const emailBroadcastLogs = pgTable('email_broadcast_logs', {
+  id: serial('id').primaryKey(),
+  broadcastId: integer('broadcast_id').notNull().references(() => emailBroadcasts.id, { onDelete: 'cascade' }),
+  batchId: varchar('batch_id', { length: 50 }),
+  recipientEmail: varchar('recipient_email', { length: 255 }),
+  recipientName: varchar('recipient_name', { length: 255 }),
+  status: emailSendStatusEnum('status').default('pending'),
+  errorMessage: text('error_message'),
+  sentAt: timestamp('sent_at'),
+  retryCount: integer('retry_count').default(0),
+}, (table) => ({
+  broadcastIdIdx: index('idx_ebl_broadcast_id').on(table.broadcastId),
+  batchIdIdx: index('idx_ebl_batch_id').on(table.batchId),
+  statusIdx: index('idx_ebl_status').on(table.status),
 }));

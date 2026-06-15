@@ -9,6 +9,7 @@ import { usersModule } from './modules/users';
 import { ldapAdminModule } from './modules/admin/ldap';
 import { adminUsersModule } from './modules/admin/users';
 import { adminLogsModule } from './modules/admin/logs';
+import { adminBroadcastModule } from './modules/admin/broadcast';
 
 const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
 
@@ -35,6 +36,7 @@ const app = new Elysia()
   .use(ldapAdminModule)     // /admin/ldap/* (protected: ADMIN only)
   .use(adminUsersModule)    // /admin/users/* (protected: ADMIN only)
   .use(adminLogsModule)     // /admin/logs/*  (protected: ADMIN only)
+  .use(adminBroadcastModule) // /admin/broadcast/* (protected: email feature)
 
   .onError(({ error, set }) => {
     console.error('[GLOBAL] Unhandled error:', error);

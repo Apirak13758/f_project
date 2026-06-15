@@ -34,6 +34,16 @@ export async function sendEmail(
   }
 }
 
+export async function verifyConnection(): Promise<{ success: boolean; message?: string }> {
+  try {
+    await transporter.verify();
+    return { success: true };
+  } catch (err: unknown) {
+    const msg = String((err as any)?.message ?? err ?? 'Unknown error');
+    return { success: false, message: msg };
+  }
+}
+
 export async function sendPlainEmail(
   to: string,
   subject: string,

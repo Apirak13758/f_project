@@ -17,6 +17,10 @@ const BATCH_SIZE = 25;
 const EMAIL_DELAY_MS = 500;
 const BATCH_DELAY_MS = 2000;
 
+// ── Background worker tuning ──
+const STALE_BROADCAST_MS = 60_000;          // only auto-resume broadcasts idle at least this long
+const activeBroadcasts = new Set<number>(); // broadcastIds processing in THIS process (de-dupe guard)
+
 // ── Personalization ──
 
 function personalizeContent(content: string, name: string): string {
@@ -531,6 +535,10 @@ async function updateProgress(broadcastId: number, sentCount: number, failedCoun
 }
 
 function processBroadcastAsync(broadcastId: number, batchId: string): void {
+  // De-dupe: never run the same broadcast twice concurrently in this process
+  // (the periodic worker and a live request could otherwise both kick it off).
+  if (activeBroadcasts.has(broadcastId)) return;
+  activeBroadcasts.add(broadcastId);
   (async () => {
     try {
       const [broadcast] = await db.select().from(emailBroadcasts).where(eq(emailBroadcasts.id, broadcastId));
@@ -602,6 +610,50 @@ function processBroadcastAsync(broadcastId: number, batchId: string): void {
       await db.update(emailBroadcasts)
         .set({ status: 'failed', errorMessage: String((err as any)?.message ?? err), updatedAt: new Date() })
         .where(eq(emailBroadcasts.id, broadcastId));
+    } finally {
+      activeBroadcasts.delete(broadcastId);
     }
   })();
+}
+
+// ── Background worker: recover broadcasts stranded by a crash/restart ──
+
+/**
+ * Finds broadcasts left in 'processing' (e.g. the server died mid-send) and
+ * resumes them. Safe to call repeatedly: the in-process guard prevents
+ * double-sending, and only broadcasts idle for >= STALE_BROADCAST_MS are
+ * touched, so an actively-progressing job is never disturbed. Because
+ * processBroadcastAsync only picks up logs still in 'pending' status, resuming
+ * continues exactly where it left off — already-sent recipients are skipped.
+ */
+export async function resumeStuckBroadcasts(): Promise<number> {
+  const stuck = await db
+    .select({ id: emailBroadcasts.id, batchId: emailBroadcasts.batchId, updatedAt: emailBroadcasts.updatedAt })
+    .from(emailBroadcasts)
+    .where(eq(emailBroadcasts.status, 'processing'));
+
+  const now = Date.now();
+  let resumed = 0;
+  for (const b of stuck) {
+    if (activeBroadcasts.has(b.id)) continue; // already running in this process
+    const updatedAt = b.updatedAt ? new Date(b.updatedAt).getTime() : 0;
+    if (now - updatedAt < STALE_BROADCAST_MS) continue; // still actively progressing
+    processBroadcastAsync(b.id, b.batchId ?? '');
+    resumed++;
+  }
+  return resumed;
+}
+
+/**
+ * Starts the background broadcast worker: recovers stranded jobs on boot, then
+ * sweeps on an interval. Call once at server startup.
+ */
+export function startBroadcastWorker(intervalMs = 60_000): void {
+  resumeStuckBroadcasts()
+    .then((n) => { if (n > 0) console.log(`[broadcast-worker] resumed ${n} stranded broadcast(s) on startup`); })
+    .catch((e) => console.error('[broadcast-worker] startup recovery failed:', e));
+
+  setInterval(() => {
+    resumeStuckBroadcasts().catch((e) => console.error('[broadcast-worker] sweep failed:', e));
+  }, intervalMs);
 }

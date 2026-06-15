@@ -10,6 +10,7 @@ import { ldapAdminModule } from './modules/admin/ldap';
 import { adminUsersModule } from './modules/admin/users';
 import { adminLogsModule } from './modules/admin/logs';
 import { adminBroadcastModule } from './modules/admin/broadcast';
+import { startBroadcastWorker } from './modules/admin/broadcast/service';
 
 const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
 
@@ -49,6 +50,10 @@ const app = new Elysia()
 console.log(
   `🦊 Elysia is running at ${app.server?.hostname}:${app.server?.port}`
 );
+
+// Resilient email sending: recover any broadcasts stranded by a previous
+// crash/restart, then keep sweeping for stuck jobs every 60s.
+startBroadcastWorker();
 
 // Export App type for Eden Treaty (consumed by frontend via elysia-remote-dts curl workflow)
 export type App = typeof app;

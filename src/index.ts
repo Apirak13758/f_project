@@ -7,6 +7,7 @@ import { ip } from "elysia-ip";
 import { authModule } from './modules/auth';
 import { usersModule } from './modules/users';
 import { ldapAdminModule } from './modules/admin/ldap';
+import { authentikAdminModule } from './modules/admin/authentik';
 import { adminUsersModule } from './modules/admin/users';
 import { adminLogsModule } from './modules/admin/logs';
 import { adminBroadcastModule } from './modules/admin/broadcast';
@@ -34,6 +35,7 @@ const app = new Elysia()
   .use(authModule)          // POST /auth/login
   .use(usersModule)         // GET  /users/search
   .use(ldapAdminModule)     // /admin/ldap/* (protected: ADMIN only)
+  .use(authentikAdminModule) // /admin/authentik/* (protected: ldap feature)
   .use(adminUsersModule)    // /admin/users/* (protected: ADMIN only)
   .use(adminLogsModule)     // /admin/logs/*  (protected: ADMIN only)
   .use(adminBroadcastModule) // /admin/broadcast/* (protected: email feature)

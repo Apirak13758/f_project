@@ -45,11 +45,11 @@ const LDAP_SERVERS: LdapServerConfig[] = [
 
 // ── Helpers ──
 
-function getServerById(serverId: string): LdapServerConfig | undefined {
+export function getServerById(serverId: string): LdapServerConfig | undefined {
   return LDAP_SERVERS.find(s => s.id === serverId);
 }
 
-async function withLdapClient<T>(
+export async function withLdapClient<T>(
   server: LdapServerConfig,
   fn: (client: Client) => Promise<T>
 ): Promise<T> {

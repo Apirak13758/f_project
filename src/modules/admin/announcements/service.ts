@@ -1,7 +1,7 @@
 import { db } from '../../../db';
 import { siteBroadcasts, broadcastTemplates } from '../../../db/schema';
-import { eq, and, gt, desc, sql } from 'drizzle-orm';
-import type { CreateBroadcastBody, UpdateBroadcastBody, SaveTemplateBody } from './model';
+import { eq, and, gt, or, isNull, desc, sql } from 'drizzle-orm';
+import type { CreateBroadcastBody, UpdateBroadcastBody, SaveTemplateBody, UpdateTemplateBody } from './model';
 
 // ── Broadcasts ──
 
@@ -15,7 +15,7 @@ export async function createBroadcast(body: CreateBroadcastBody, userId: string)
     information: body.information,
     level: body.level,
     displayMode: body.displayMode ?? 'banner_only',
-    dueDate: new Date(body.dueDate),
+    dueDate: body.dueDate ? new Date(body.dueDate) : null,
     active: body.active ?? true,
     createdBy: userId,
   }).returning();
@@ -27,7 +27,7 @@ export async function updateBroadcast(id: number, body: UpdateBroadcastBody) {
   if (body.title !== undefined) patch.title = body.title;
   if (body.information !== undefined) patch.information = body.information;
   if (body.level !== undefined) patch.level = body.level;
-  if (body.dueDate !== undefined) patch.dueDate = new Date(body.dueDate);
+  if (body.dueDate !== undefined) patch.dueDate = body.dueDate ? new Date(body.dueDate) : null;
   if (body.active !== undefined) patch.active = body.active;
   if (body.displayMode !== undefined) patch.displayMode = body.displayMode;
 
@@ -51,7 +51,7 @@ export async function deleteBroadcast(id: number) {
   return { success: true };
 }
 
-// Active = flagged active AND not past its due date. Used by the public landing endpoint.
+// Active = flagged active AND (no dueDate set OR not yet expired). Used by the public landing endpoint.
 export async function getActiveBroadcasts() {
   return db.select({
     id: siteBroadcasts.id,
@@ -62,7 +62,10 @@ export async function getActiveBroadcasts() {
     dueDate: siteBroadcasts.dueDate,
   })
     .from(siteBroadcasts)
-    .where(and(eq(siteBroadcasts.active, true), gt(siteBroadcasts.dueDate, sql`now()`)))
+    .where(and(
+      eq(siteBroadcasts.active, true),
+      or(isNull(siteBroadcasts.dueDate), gt(siteBroadcasts.dueDate, sql`now()`)),
+    ))
     .orderBy(desc(siteBroadcasts.createdAt));
 }
 
@@ -80,6 +83,20 @@ export async function saveTemplate(body: SaveTemplateBody, userId: string) {
     level: body.level,
     createdBy: userId,
   }).returning();
+  return row;
+}
+
+export async function updateTemplate(id: number, body: UpdateTemplateBody) {
+  const patch: Record<string, unknown> = {};
+  if (body.name !== undefined) patch.name = body.name;
+  if (body.title !== undefined) patch.title = body.title;
+  if (body.information !== undefined) patch.information = body.information;
+  if (body.level !== undefined) patch.level = body.level;
+
+  const [row] = await db.update(broadcastTemplates)
+    .set(patch)
+    .where(eq(broadcastTemplates.id, id))
+    .returning();
   return row;
 }
 

@@ -54,6 +54,13 @@ export const adminAnnouncementsModule = new Elysia({ prefix: '/admin/announcemen
       return { success: true, template };
     }, { body: 'admin.announcements.SaveTemplateBody' })
 
+    .patch('/templates/:id', async ({ params, body, authUser }) => {
+      const template = await service.updateTemplate(params.id, body);
+      if (!template) return status(404, { success: false, message: 'ไม่พบ template' });
+      await insertLog(authUser.uid, 'update_broadcast_template', { id: params.id });
+      return { success: true, template };
+    }, { params: t.Object({ id: t.Numeric() }), body: 'admin.announcements.UpdateTemplateBody' })
+
     .delete('/templates/:id', async ({ params, authUser }) => {
       await service.deleteTemplate(params.id);
       await insertLog(authUser.uid, 'delete_broadcast_template', { id: params.id });

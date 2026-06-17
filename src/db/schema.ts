@@ -474,7 +474,7 @@ export const siteBroadcasts = pgTable('site_broadcasts', {
   level: broadcastLevelEnum('level').notNull().default('warning'),
   // 'banner_only' = scrolling ticker only; 'auto_popup' = auto-open detail popup on page load
   displayMode: varchar('display_mode', { length: 20 }).notNull().default('banner_only'),
-  dueDate: timestamp('due_date', { withTimezone: true }).notNull(),
+  dueDate: timestamp('due_date', { withTimezone: true }),
   active: boolean('active').notNull().default(true),
   createdBy: varchar('created_by', { length: 100 }),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),

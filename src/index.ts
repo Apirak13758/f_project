@@ -14,6 +14,8 @@ import { adminLogsModule } from './modules/admin/logs';
 import { adminBroadcastModule } from './modules/admin/broadcast';
 import { startBroadcastWorker } from './modules/admin/broadcast/service';
 import { adminEmailCredentialsModule } from './modules/admin/ldap/email-credentials';
+import { adminAnnouncementsModule } from './modules/admin/announcements';
+import { broadcastPublicModule } from './modules/broadcast-public';
 
 const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
 
@@ -44,6 +46,8 @@ const app = new Elysia()
   .use(adminLogsModule)     // /admin/logs/*  (protected: ADMIN only)
   .use(adminBroadcastModule) // /admin/broadcast/* (protected: email feature)
   .use(adminEmailCredentialsModule) // /admin/ldap/email-credentials/* (protected: ADMIN only)
+  .use(adminAnnouncementsModule) // /admin/announcements/* (protected: announcement feature)
+  .use(broadcastPublicModule)    // /broadcast/active (public — landing banner)
 
   .onError(({ error, set }) => {
     console.error('[GLOBAL] Unhandled error:', error);

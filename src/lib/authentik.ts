@@ -408,7 +408,7 @@ export class AuthentikAuth {
                         raw: claims as unknown as Record<string, unknown>,
                     };
 
-                    // Encrypt user identity into a session cookie
+                    // Encrypt user identity into session cookie
                     const encryptedSession = await encrypt(JSON.stringify(user), sessionSecret);
 
                     const sessCookie = cookie[cookieName];
@@ -420,6 +420,18 @@ export class AuthentikAuth {
                         path: "/",
                         maxAge: cookieMaxAge,
                     });
+
+                    // Store id_token separately for use as id_token_hint on logout
+                    if (tokens.id_token) {
+                        cookie[`${cookieName}_idtoken`]!.set({
+                            value: tokens.id_token,
+                            httpOnly: true,
+                            secure: !self.config.allowHttp,
+                            sameSite: "lax",
+                            path: "/",
+                            maxAge: cookieMaxAge,
+                        });
+                    }
 
                     return redirect(tempData.returnTo || postLoginRedirect);
                 } catch (error: unknown) {
@@ -441,8 +453,12 @@ export class AuthentikAuth {
 
             // ─── GET /auth/logout ────────────────────────────────────────
             .get(`${basePath}/logout`, async ({ cookie, redirect }) => {
-                // Clear the session cookie
+                const idTokenCookieName = `${cookieName}_idtoken`;
+                const idToken = cookie[idTokenCookieName]?.value as string | undefined;
+
+                // Clear session cookies
                 cookie[cookieName]?.remove();
+                cookie[idTokenCookieName]?.remove();
 
                 // Attempt to redirect to Authentik's end session endpoint
                 try {
@@ -457,6 +473,11 @@ export class AuthentikAuth {
                             postLogoutRedirect
                         );
                         logoutUrl.searchParams.set("client_id", self.config.clientId);
+                        // id_token_hint lets Authentik skip the confirmation page
+                        // and redirect immediately to post_logout_redirect_uri
+                        if (idToken) {
+                            logoutUrl.searchParams.set("id_token_hint", idToken);
+                        }
                         return redirect(logoutUrl.toString());
                     }
                 } catch {

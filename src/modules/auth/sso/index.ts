@@ -62,7 +62,6 @@ const authentik = new AuthentikAuth({
 export const ssoModule = new Elysia()
   .use(authentik.plugin())
   .use(jwtPlugin)
-
   .get('/sso/complete', async ({ user, jwt, redirect, set }) => {
     const ssoUser = user as AuthentikUser | null;
     const frontendOrigin = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';

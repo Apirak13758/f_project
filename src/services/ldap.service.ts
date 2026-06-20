@@ -67,22 +67,46 @@ async function withLdapsClient<T>(
   server: LdapServerConfig,
   fn: (client: Client) => Promise<T>
 ): Promise<T> {
+  const tlsOpts = { rejectUnauthorized: false };
+
+  // Try LDAPS (port 636) first; fall back to StartTLS on plain LDAP port if LDAPS unavailable
   const ldapsUrl = server.ldapsUrl || (() => {
     const u = new URL(server.url);
     u.protocol = 'ldaps:';
     if (u.port === '389' || u.port === '') u.port = '636';
     return u.toString();
   })();
-  const client = new Client({
-    url: ldapsUrl,
-    connectTimeout: 10000,
-    tlsOptions: { rejectUnauthorized: false }
-  });
+
+  const tryLdaps = async (): Promise<T> => {
+    const client = new Client({ url: ldapsUrl, connectTimeout: 10000, tlsOptions: tlsOpts });
+    try {
+      await client.bind(server.bindDn, server.bindPassword);
+      return await fn(client);
+    } finally {
+      try { await client.unbind(); } catch {}
+    }
+  };
+
+  // StartTLS: connect on plain port then upgrade to TLS in-band
+  const tryStartTls = async (): Promise<T> => {
+    const client = new Client({ url: server.url, connectTimeout: 10000 });
+    try {
+      await client.startTLS(tlsOpts);
+      await client.bind(server.bindDn, server.bindPassword);
+      return await fn(client);
+    } finally {
+      try { await client.unbind(); } catch {}
+    }
+  };
+
   try {
-    await client.bind(server.bindDn, server.bindPassword);
-    return await fn(client);
-  } finally {
-    try { await client.unbind(); } catch {}
+    return await tryLdaps();
+  } catch (ldapsErr: any) {
+    // LDAPS connection refused or timeout — try StartTLS on plain LDAP port
+    if (ldapsErr?.code === 'ECONNREFUSED' || ldapsErr?.code === 'ETIMEDOUT' || ldapsErr?.code === 'ECONNRESET') {
+      return await tryStartTls();
+    }
+    throw ldapsErr;
   }
 }
 
@@ -1014,7 +1038,7 @@ export async function changeAdPassword(
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);
   if (server.directoryType !== 'ad') throw new Error('การเปลี่ยนรหัสผ่านผ่าน API นี้รองรับเฉพาะ Active Directory');
 
-  return withLdapClient(server, async (client) => {
+  return withLdapsClient(server, async (client) => {
     const result = await client.search(server.baseDn, {
       scope: 'sub',
       filter: `(sAMAccountName=${uid})`,

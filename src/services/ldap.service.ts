@@ -1038,14 +1038,14 @@ export async function deleteUser(serverId: string, uid: string): Promise<LdapOpe
   const server = getServerById(serverId);
   if (!server) throw new Error(`LDAP server not found: ${serverId}`);
 
-  if (server.directoryType === 'ad') {
-    throw new Error('ไม่สามารถลบผู้ใช้ Active Directory ผ่านทาง API นี้ได้');
-  }
-
   return withLdapClient(server, async (client) => {
+    const filter = server.directoryType === 'ad'
+      ? `(sAMAccountName=${uid})`
+      : `(uid=${uid})`;
+
     const searchResult = await client.search(server.baseDn, {
       scope: 'sub',
-      filter: `(uid=${uid})`,
+      filter,
       attributes: ['dn']
     });
 

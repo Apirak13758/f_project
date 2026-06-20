@@ -145,6 +145,8 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
 
     .post('/delete', async ({ body, authUser }) => {
       try {
+        if (authUser.dbRole !== 'ADMIN')
+          return status(403, { success: false, message: 'Forbidden: Admin only' });
         if (body.uid !== body.confirmUid)
           return status(400, { success: false, message: 'UID ที่กรอกไม่ตรงกัน' });
         const result = await LdapAdminService.deleteUser(body.serverId, body.uid);

@@ -73,18 +73,10 @@ async function withLdapsClient<T>(
     if (u.port === '389' || u.port === '') u.port = '636';
     return u.toString();
   })();
-  const caCert = process.env.LDAP_TLS_CA_CERT;
-  const rejectUnauthorized = caCert
-    ? true
-    : process.env.LDAP_TLS_REJECT_UNAUTHORIZED !== 'false' && process.env.NODE_ENV === 'production';
-
   const client = new Client({
     url: ldapsUrl,
     connectTimeout: 10000,
-    tlsOptions: {
-      rejectUnauthorized,
-      ...(caCert ? { ca: caCert } : {})
-    }
+    tlsOptions: { rejectUnauthorized: false }
   });
   try {
     await client.bind(server.bindDn, server.bindPassword);

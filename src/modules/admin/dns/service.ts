@@ -1,22 +1,22 @@
 import * as dnsService from '../../../services/dns.service';
+import * as daService from '../../../services/directadmin.service';
 
-/**
- * DNS admin service — thin typed delegation layer over dns.service.ts.
- * Abstract class with static methods: no HTTP coupling, matches LdapAdminService style.
- */
 export abstract class DnsAdminService {
+  // ── AD DNS (LDAP-backed) ──
   static getServers() { return dnsService.getAdServers(); }
   static listZones(serverId: string) { return dnsService.listZones(serverId); }
   static listZoneRecords(serverId: string, zoneDn: string) { return dnsService.listZoneRecords(serverId, zoneDn); }
   static getNode(serverId: string, nodeDn: string) { return dnsService.getNode(serverId, nodeDn); }
+  static updateRecord(...args: Parameters<typeof dnsService.updateRecord>) { return dnsService.updateRecord(...args); }
+  static createRecord(...args: Parameters<typeof dnsService.createRecord>) { return dnsService.createRecord(...args); }
+  static deleteRecord(...args: Parameters<typeof dnsService.deleteRecord>) { return dnsService.deleteRecord(...args); }
 
-  static updateRecord(...args: Parameters<typeof dnsService.updateRecord>) {
-    return dnsService.updateRecord(...args);
-  }
-  static createRecord(...args: Parameters<typeof dnsService.createRecord>) {
-    return dnsService.createRecord(...args);
-  }
-  static deleteRecord(...args: Parameters<typeof dnsService.deleteRecord>) {
-    return dnsService.deleteRecord(...args);
-  }
+  // ── DirectAdmin DNS (HTTP API) ──
+  static getDirectAdminServers() { return daService.getServers(); }
+  static listDirectAdminDomains(serverId: string) { return daService.listDomains(serverId); }
+  static addDirectAdminDomain(serverId: string, domain: string) { return daService.addDomain(serverId, domain); }
+  static deleteDirectAdminDomain(serverId: string, domain: string) { return daService.deleteDomain(serverId, domain); }
+  static listDirectAdminZoneRecords(serverId: string, domain: string) { return daService.listZoneRecords(serverId, domain); }
+  static addDirectAdminZoneRecord(...args: Parameters<typeof daService.addZoneRecord>) { return daService.addZoneRecord(...args); }
+  static deleteDirectAdminZoneRecord(...args: Parameters<typeof daService.deleteZoneRecord>) { return daService.deleteZoneRecord(...args); }
 }

@@ -73,4 +73,73 @@ export const dnsAdminModule = new Elysia({ prefix: '/admin/dns' })
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'dns.DeleteRecord' })
+
+    // ── DirectAdmin DNS routes ──
+
+    .get('/da/servers', () => ({
+      success: true,
+      servers: DnsAdminService.getDirectAdminServers(),
+    }))
+
+    .get('/da/domains/:serverId', async ({ params }) => {
+      try {
+        const domains = await DnsAdminService.listDirectAdminDomains(params.serverId);
+        return { success: true, domains };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err), domains: [] });
+      }
+    })
+
+    .post('/da/domain/add', async ({ body, authUser }) => {
+      try {
+        const result = await DnsAdminService.addDirectAdminDomain(body.serverId, body.domain);
+        if (result.success) await insertLog(authUser.uid, 'add_directadmin_domain', { serverId: body.serverId, domain: body.domain });
+        return result;
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'dns.DaAddDomain' })
+
+    .post('/da/domain/delete', async ({ body, authUser }) => {
+      try {
+        const result = await DnsAdminService.deleteDirectAdminDomain(body.serverId, body.domain);
+        if (result.success) await insertLog(authUser.uid, 'delete_directadmin_domain', { serverId: body.serverId, domain: body.domain });
+        return result;
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'dns.DaDeleteDomain' })
+
+    .get('/da/zone/:serverId/:domain', async ({ params }) => {
+      try {
+        const records = await DnsAdminService.listDirectAdminZoneRecords(params.serverId, params.domain);
+        return { success: true, records };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err), records: [] });
+      }
+    })
+
+    .post('/da/zone/record/add', async ({ body, authUser }) => {
+      try {
+        const result = await DnsAdminService.addDirectAdminZoneRecord(
+          body.serverId, body.domain, body.type, body.name, body.value, body.ttl, body.priority
+        );
+        if (result.success) await insertLog(authUser.uid, 'add_directadmin_record', { serverId: body.serverId, domain: body.domain, type: body.type, name: body.name });
+        return result;
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'dns.DaAddZoneRecord' })
+
+    .post('/da/zone/record/delete', async ({ body, authUser }) => {
+      try {
+        const result = await DnsAdminService.deleteDirectAdminZoneRecord(
+          body.serverId, body.domain, body.type, body.name, body.value, body.priority
+        );
+        if (result.success) await insertLog(authUser.uid, 'delete_directadmin_record', { serverId: body.serverId, domain: body.domain, type: body.type, name: body.name });
+        return result;
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'dns.DaDeleteZoneRecord' })
   );

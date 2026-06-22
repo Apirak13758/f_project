@@ -21,9 +21,15 @@ export const KmitlRegGradeQuery = t.Object({
 });
 export type KmitlRegGradeQuery = typeof KmitlRegGradeQuery.static;
 
+export const KmitlRegTeachBatchQuery = t.Object({
+  subjects: t.String(), // JSON-encoded array of {subject_id, year, semester}
+});
+export type KmitlRegTeachBatchQuery = typeof KmitlRegTeachBatchQuery.static;
+
 export const KmitlRegModel = new Elysia({ name: 'kmitl-reg.model' })
   .model({
-    'kmitl-reg.StudentsQuery':  KmitlRegStudentsQuery,
-    'kmitl-reg.RegistrarQuery': KmitlRegRegistrarQuery,
-    'kmitl-reg.GradeQuery':     KmitlRegGradeQuery,
+    'kmitl-reg.StudentsQuery':    KmitlRegStudentsQuery,
+    'kmitl-reg.RegistrarQuery':   KmitlRegRegistrarQuery,
+    'kmitl-reg.GradeQuery':       KmitlRegGradeQuery,
+    'kmitl-reg.TeachBatchQuery':  KmitlRegTeachBatchQuery,
   });

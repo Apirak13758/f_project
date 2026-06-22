@@ -173,6 +173,58 @@ export abstract class KmitlRegService {
     return { students: Array.isArray(data) ? data : (data.data ?? []) };
   }
 
+  private static async fetchTeachTableForSemester(
+    subject_id: string, year: string, semester: string
+  ): Promise<any[] | null> {
+    try {
+      const isGenEd = subject_id.startsWith('90');
+      const url = new URL('https://regis.reg.kmitl.ac.th/api/');
+      url.searchParams.set('function',              'get-teach-table-show');
+      url.searchParams.set('mode',                  'by_subject_id');
+      url.searchParams.set('selected_year',         year);
+      url.searchParams.set('selected_semester',     semester);
+      url.searchParams.set('selected_faculty',      '07');
+      url.searchParams.set('selected_department',   '01');
+      url.searchParams.set('search_all_faculty',    'false');
+      url.searchParams.set('search_all_department', isGenEd ? 'true' : 'false');
+      url.searchParams.set('search_all_curriculum', 'true');
+      url.searchParams.set('search_all_class_year', 'true');
+      url.searchParams.set('selected_subject_id',   subject_id);
+      const res = await fetch(url.toString());
+      if (!res.ok) return null;
+      const json = await res.json();
+      const data: any[] = (json[0]?.teachtable ?? []).flatMap((t: any) => t.data ?? []);
+      return data.length > 0 ? data : null;
+    } catch {
+      return null;
+    }
+  }
+
+  private static async fetchOneTeachTable(
+    subject_id: string, year: string, semester: string
+  ): Promise<{ key: string; data: any[] | null }> {
+    const key = `${subject_id}-${year}-${semester}`;
+    if (semester === '0') {
+      // Summer has no teach-table data — try semesters 1, 2, 3 in order
+      for (const s of ['1', '2', '3']) {
+        const data = await KmitlRegService.fetchTeachTableForSemester(subject_id, year, s);
+        if (data) return { key, data };
+      }
+      return { key, data: null };
+    }
+    const data = await KmitlRegService.fetchTeachTableForSemester(subject_id, year, semester);
+    return { key, data };
+  }
+
+  static async batchGetTeachTable(
+    subjects: { subject_id: string; year: string; semester: string }[]
+  ): Promise<Record<string, any[] | null>> {
+    const results = await Promise.all(
+      subjects.map(s => KmitlRegService.fetchOneTeachTable(s.subject_id, s.year, s.semester))
+    );
+    return Object.fromEntries(results.map(r => [r.key, r.data]));
+  }
+
   static async getStudent(studentId: string): Promise<StudentDetail | null> {
     const server = getServerById('itkmitl');
     if (!server) throw new Error('itkmitl server not configured');

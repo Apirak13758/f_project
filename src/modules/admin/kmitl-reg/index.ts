@@ -47,6 +47,17 @@ export const kmitlRegModule = new Elysia({ prefix: '/admin/kmitl-reg' })
       }
     }, { query: 'kmitl-reg.RegistrarQuery' })
 
+    .get('/registrar/teach-table-batch', async ({ query }) => {
+      try {
+        let subjects: { subject_id: string; year: string; semester: string }[];
+        try { subjects = JSON.parse(query.subjects); } catch { return status(400, { success: false, message: 'Invalid subjects JSON' }); }
+        const data = await KmitlRegService.batchGetTeachTable(subjects);
+        return { success: true, data };
+      } catch (err: unknown) {
+        return status(500, { success: false, message: String(err) });
+      }
+    }, { query: 'kmitl-reg.TeachBatchQuery' })
+
     .get('/student/:id', async ({ params }) => {
       try {
         const student = await KmitlRegService.getStudent(params.id);

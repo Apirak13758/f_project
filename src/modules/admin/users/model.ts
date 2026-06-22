@@ -6,7 +6,7 @@ export const UserListQuery = t.Object({
   search:        t.Optional(t.String()),
   role:          t.Optional(t.Union([
     t.Literal('USER'), t.Literal('LECTURER'), t.Literal('DEVELOPER'),
-    t.Literal('SECURITY'), t.Literal('STAFF'), t.Literal('ITSUPPORT'), t.Literal('ADMIN'), t.Literal('')
+    t.Literal('SECURITY'), t.Literal('STAFF'), t.Literal('ITSUPPORT'), t.Literal('ADMIN'), t.Literal('SUPER_ADMIN'), t.Literal('')
   ])),
   status:        t.Optional(t.Union([
     t.Literal('NORMAL'), t.Literal('SUSPENDED'),
@@ -26,7 +26,7 @@ export const ChangeRoleBody = t.Object({
   username: t.String(),
   role:     t.Union([
     t.Literal('USER'), t.Literal('LECTURER'), t.Literal('DEVELOPER'),
-    t.Literal('SECURITY'), t.Literal('STAFF'), t.Literal('ITSUPPORT'), t.Literal('ADMIN')
+    t.Literal('SECURITY'), t.Literal('STAFF'), t.Literal('ITSUPPORT'), t.Literal('ADMIN'), t.Literal('SUPER_ADMIN')
   ])
 });
 export type ChangeRoleBody = typeof ChangeRoleBody.static;

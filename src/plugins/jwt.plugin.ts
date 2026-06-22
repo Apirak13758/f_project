@@ -15,6 +15,7 @@ export const JwtPayloadSchema = t.Object({
     t.Literal('STAFF'),
     t.Literal('ITSUPPORT'),
     t.Literal('ADMIN'),
+    t.Literal('SUPER_ADMIN'),
   ]),
   isAllowed: t.Boolean()
 });

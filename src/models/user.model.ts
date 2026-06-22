@@ -1,5 +1,5 @@
 // ── User Role Enum ──
-export type UserRole = 'USER' | 'STAFF' | 'ADMIN';
+export type UserRole = 'USER' | 'LECTURER' | 'DEVELOPER' | 'SECURITY' | 'STAFF' | 'ITSUPPORT' | 'ADMIN' | 'SUPER_ADMIN';
 
 // ── User Status Enum ──
 export type UserStatus = 'NORMAL' | 'SUSPENDED' | 'BANNED' | 'NOLOGIN';

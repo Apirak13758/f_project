@@ -5,25 +5,26 @@ import { jwtPlugin, type JwtPayload } from '../plugins/jwt.plugin';
 import { db } from '../db';
 import { users } from '../db/schema';
 
-export type DbRole = 'USER' | 'LECTURER' | 'DEVELOPER' | 'SECURITY' | 'STAFF' | 'ITSUPPORT' | 'ADMIN';
+export type DbRole = 'USER' | 'LECTURER' | 'DEVELOPER' | 'SECURITY' | 'STAFF' | 'ITSUPPORT' | 'ADMIN' | 'SUPER_ADMIN';
 export type Feature = 'ldap' | 'email' | 'announcement' | 'logs' | 'policy';
 
 const ROLE_HIERARCHY: Record<DbRole, number> = {
-  USER:      0,
-  LECTURER:  0,
-  DEVELOPER: 0,
-  SECURITY:  0,
-  STAFF:     1,
-  ITSUPPORT: 1,
-  ADMIN:     2,
+  USER:        0,
+  STAFF:       0,
+  LECTURER:    0,
+  DEVELOPER:   1,
+  SECURITY:    1,
+  ITSUPPORT:   1,
+  ADMIN:       2,
+  SUPER_ADMIN: 3,
 };
 
 const FEATURE_PERMISSIONS: Record<Feature, Set<DbRole>> = {
-  ldap:         new Set(['ITSUPPORT', 'ADMIN']),
-  email:        new Set(['ITSUPPORT', 'ADMIN']),
-  announcement: new Set(['DEVELOPER', 'ITSUPPORT', 'ADMIN']),
-  logs:         new Set(['ITSUPPORT', 'ADMIN']),
-  policy:       new Set(['ADMIN']),
+  ldap:         new Set(['ITSUPPORT', 'ADMIN', 'SUPER_ADMIN']),
+  email:        new Set(['ITSUPPORT', 'ADMIN', 'SUPER_ADMIN']),
+  announcement: new Set(['DEVELOPER', 'ITSUPPORT', 'ADMIN', 'SUPER_ADMIN']),
+  logs:         new Set(['ITSUPPORT', 'ADMIN', 'SUPER_ADMIN']),
+  policy:       new Set(['ADMIN', 'SUPER_ADMIN']),
 };
 
 export const authMacro = new Elysia({ name: 'auth-macro' })

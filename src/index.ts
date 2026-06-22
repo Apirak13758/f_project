@@ -10,6 +10,7 @@ import { ldapAdminModule } from './modules/admin/ldap';
 import { dnsAdminModule } from './modules/admin/dns';
 import { authentikAdminModule } from './modules/admin/authentik';
 import { adminUsersModule } from './modules/admin/users';
+import { kmitlRegModule } from './modules/admin/kmitl-reg';
 import { adminLogsModule } from './modules/admin/logs';
 import { adminBroadcastModule } from './modules/admin/broadcast';
 import { startBroadcastWorker } from './modules/admin/broadcast/service';
@@ -43,6 +44,7 @@ const app = new Elysia()
   .use(dnsAdminModule)      // /admin/dns/*  (protected: ADMIN only)
   .use(authentikAdminModule) // /admin/authentik/* (protected: ldap feature)
   .use(adminUsersModule)    // /admin/users/* (protected: ADMIN only)
+  .use(kmitlRegModule)      // /admin/kmitl-reg/* (protected: SUPER_ADMIN only)
   .use(adminLogsModule)     // /admin/logs/*  (protected: ADMIN only)
   .use(adminBroadcastModule) // /admin/broadcast/* (protected: email feature)
   .use(adminEmailCredentialsModule) // /admin/ldap/email-credentials/* (protected: ADMIN only)

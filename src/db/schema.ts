@@ -88,7 +88,7 @@ export const userLogs = pgTable('user_logs', {
   userId: uuid('user_id').notNull().references(() => users.uid),
   action: varchar('action', { length: 50 }).notNull(),
   details: jsonb('details'),
-  createdAt: timestamp('created_at').defaultNow(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow(),
 }, (table) => ({
   userIdIdx: index('idx_user_logs_user_id').on(table.userId),
   actionIdx: index('idx_user_logs_action').on(table.action),

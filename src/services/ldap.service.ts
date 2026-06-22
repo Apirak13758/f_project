@@ -51,12 +51,21 @@ export function getServerById(serverId: string): LdapServerConfig | undefined {
 
 export async function withLdapClient<T>(
   server: LdapServerConfig,
-  fn: (client: Client) => Promise<T>
+  fn: (client: Client) => Promise<T>,
+  timeoutMs = 20000
 ): Promise<T> {
   const client = new Client({ url: server.url, connectTimeout: 10000 });
+  const opTimeout = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error('ETIMEDOUT')), timeoutMs)
+  );
   try {
-    await client.bind(server.bindDn, server.bindPassword);
-    const result = await fn(client);
+    const result = await Promise.race([
+      (async () => {
+        await client.bind(server.bindDn, server.bindPassword);
+        return fn(client);
+      })(),
+      opTimeout
+    ]);
     return result;
   } finally {
     try { await client.unbind(); } catch {}
@@ -65,9 +74,13 @@ export async function withLdapClient<T>(
 
 async function withLdapsClient<T>(
   server: LdapServerConfig,
-  fn: (client: Client) => Promise<T>
+  fn: (client: Client) => Promise<T>,
+  timeoutMs = 20000
 ): Promise<T> {
   const tlsOpts = { rejectUnauthorized: false };
+  const opTimeout = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error('ETIMEDOUT')), timeoutMs)
+  );
 
   // Try LDAPS (port 636) first; fall back to StartTLS on plain LDAP port if LDAPS unavailable
   const ldapsUrl = server.ldapsUrl || (() => {
@@ -80,8 +93,13 @@ async function withLdapsClient<T>(
   const tryLdaps = async (): Promise<T> => {
     const client = new Client({ url: ldapsUrl, connectTimeout: 10000, tlsOptions: tlsOpts });
     try {
-      await client.bind(server.bindDn, server.bindPassword);
-      return await fn(client);
+      return await Promise.race([
+        (async () => {
+          await client.bind(server.bindDn, server.bindPassword);
+          return fn(client);
+        })(),
+        opTimeout
+      ]);
     } finally {
       try { await client.unbind(); } catch {}
     }
@@ -91,9 +109,14 @@ async function withLdapsClient<T>(
   const tryStartTls = async (): Promise<T> => {
     const client = new Client({ url: server.url, connectTimeout: 10000 });
     try {
-      await client.startTLS(tlsOpts);
-      await client.bind(server.bindDn, server.bindPassword);
-      return await fn(client);
+      return await Promise.race([
+        (async () => {
+          await client.startTLS(tlsOpts);
+          await client.bind(server.bindDn, server.bindPassword);
+          return fn(client);
+        })(),
+        opTimeout
+      ]);
     } finally {
       try { await client.unbind(); } catch {}
     }

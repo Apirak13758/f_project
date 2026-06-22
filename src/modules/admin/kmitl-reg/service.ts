@@ -100,8 +100,12 @@ export abstract class KmitlRegService {
     const baseUri     = process.env.REG_KMITL_API_URI!;
     const apiKey      = process.env.REG_KMITL_API_KEY!;
     const concurrency = parseInt(process.env.GRADE_CONCURRENCY ?? '5');
+    const delayMs     = parseInt(process.env.GRADE_DELAY_MS    ?? '50');
     const enc         = new TextEncoder();
     const sse         = (data: object) => enc.encode(`data: ${JSON.stringify(data)}\n\n`);
+    const sleep       = (ms: number) => new Promise(r => setTimeout(r, ms));
+
+    let cancelled = false;
 
     return new ReadableStream({
       async start(controller) {
@@ -116,7 +120,7 @@ export abstract class KmitlRegService {
 
           let index = 0;
           async function worker() {
-            while (index < students.length) {
+            while (index < students.length && !cancelled) {
               const s = students[index++];
               const gradeUrl = `${baseUri}information-technology/?function=get-student-regis-and-grade&level_id=${params.level_id}&student_id=${encodeURIComponent(s.student_id)}`;
               try {
@@ -131,16 +135,20 @@ export abstract class KmitlRegService {
               } catch {
                 controller.enqueue(sse({ type: 'grade', student_id: s.student_id, success: false }));
               }
+              if (delayMs > 0) await sleep(delayMs);
             }
           }
 
           await Promise.all(Array.from({ length: concurrency }, worker));
-          controller.enqueue(sse({ type: 'done' }));
+          if (!cancelled) controller.enqueue(sse({ type: 'done' }));
         } catch (err) {
-          controller.enqueue(sse({ type: 'error', message: String(err) }));
+          if (!cancelled) controller.enqueue(sse({ type: 'error', message: String(err) }));
         } finally {
           controller.close();
         }
+      },
+      cancel() {
+        cancelled = true;
       }
     });
   }

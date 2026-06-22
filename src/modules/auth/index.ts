@@ -18,6 +18,11 @@ export const authModule = new Elysia({ prefix: '/auth' })
     };
   }, { isAuth: true })
 
+  .post('/logout', ({ cookie: { token }, redirect }) => {
+    token.remove();
+    return redirect(process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173');
+  })
+
   .post(
     '/login',
     async ({ body, jwt, server, request }) => {

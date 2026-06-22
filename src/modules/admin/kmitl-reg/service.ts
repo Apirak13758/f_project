@@ -1,6 +1,10 @@
 import { getServerById, withLdapClient } from '../../../services/ldap.service';
 import type { KmitlRegStudentsQuery, KmitlRegRegistrarQuery, KmitlRegGradeQuery } from './model';
 
+const GRADE_POINTS: Record<string, number> = {
+  'A': 4, 'B+': 3.5, 'B': 3, 'C+': 2.5, 'C': 2, 'D+': 1.5, 'D': 1, 'F': 0
+};
+
 type Student = {
   studentId: string;
   name:      string;
@@ -75,6 +79,69 @@ export abstract class KmitlRegService {
           pageSize,
         }
       };
+    });
+  }
+
+  static computeGrades(raw: any): { gps: number | null; gpa: number | null } {
+    if (!raw || typeof raw !== 'object') return { gps: null, gpa: null };
+    const sems: any[] = Array.isArray(raw) ? raw : (Object.values(raw)[0] as any[] ?? []);
+    let runWS = 0, runCr = 0, lastGPS: number | null = null;
+    for (const sem of sems) {
+      const graded = (sem.subject ?? []).filter((x: any) => x.grade in GRADE_POINTS);
+      const ws = graded.reduce((s: number, x: any) => s + (parseInt(x.credit) || 0) * GRADE_POINTS[x.grade], 0);
+      const cr = graded.reduce((s: number, x: any) => s + (parseInt(x.credit) || 0), 0);
+      runWS += ws; runCr += cr;
+      if (cr > 0) lastGPS = ws / cr;
+    }
+    return { gps: lastGPS, gpa: runCr > 0 ? runWS / runCr : null };
+  }
+
+  static streamAllGrades(params: KmitlRegRegistrarQuery): ReadableStream {
+    const baseUri     = process.env.REG_KMITL_API_URI!;
+    const apiKey      = process.env.REG_KMITL_API_KEY!;
+    const concurrency = parseInt(process.env.GRADE_CONCURRENCY ?? '5');
+    const enc         = new TextEncoder();
+    const sse         = (data: object) => enc.encode(`data: ${JSON.stringify(data)}\n\n`);
+
+    return new ReadableStream({
+      async start(controller) {
+        try {
+          const listUrl = `${baseUri}information-technology/?function=get-student-info&level_id=${params.level_id}&admis_year=${params.admis_year}`;
+          const listRes = await fetch(listUrl, { headers: { 'Api-Key': apiKey } });
+          if (!listRes.ok) throw new Error(`KMITL API error ${listRes.status}`);
+          const listData = await listRes.json();
+          const students: any[] = Array.isArray(listData) ? listData : (listData.data ?? []);
+
+          controller.enqueue(sse({ type: 'init', total: students.length }));
+
+          let index = 0;
+          async function worker() {
+            while (index < students.length) {
+              const s = students[index++];
+              const gradeUrl = `${baseUri}information-technology/?function=get-student-regis-and-grade&level_id=${params.level_id}&student_id=${encodeURIComponent(s.student_id)}`;
+              try {
+                const gr = await fetch(gradeUrl, { headers: { 'Api-Key': apiKey } });
+                if (gr.ok) {
+                  const gradeData = await gr.json();
+                  const computed  = KmitlRegService.computeGrades(gradeData);
+                  controller.enqueue(sse({ type: 'grade', student_id: s.student_id, gps: computed.gps, gpa: computed.gpa, success: true }));
+                } else {
+                  controller.enqueue(sse({ type: 'grade', student_id: s.student_id, success: false }));
+                }
+              } catch {
+                controller.enqueue(sse({ type: 'grade', student_id: s.student_id, success: false }));
+              }
+            }
+          }
+
+          await Promise.all(Array.from({ length: concurrency }, worker));
+          controller.enqueue(sse({ type: 'done' }));
+        } catch (err) {
+          controller.enqueue(sse({ type: 'error', message: String(err) }));
+        } finally {
+          controller.close();
+        }
+      }
     });
   }
 

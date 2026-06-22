@@ -27,6 +27,17 @@ export const kmitlRegModule = new Elysia({ prefix: '/admin/kmitl-reg' })
       }
     }, { query: 'kmitl-reg.GradeQuery' })
 
+    .get('/registrar/all-grades', ({ query }) => {
+      const stream = KmitlRegService.streamAllGrades(query);
+      return new Response(stream, {
+        headers: {
+          'Content-Type':  'text/event-stream',
+          'Cache-Control': 'no-cache',
+          'Connection':    'keep-alive',
+        }
+      });
+    }, { query: 'kmitl-reg.RegistrarQuery' })
+
     .get('/registrar', async ({ query }) => {
       try {
         const result = await KmitlRegService.getRegistrarStudents(query);

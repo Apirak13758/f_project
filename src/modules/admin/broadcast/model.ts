@@ -45,6 +45,21 @@ export const TestSendBody = t.Object({
 });
 export type TestSendBody = typeof TestSendBody.static;
 
+export const GroupResolveBody = t.Object({
+  groups: t.Array(t.String()),
+});
+export type GroupResolveBody = typeof GroupResolveBody.static;
+
+export const SaveTemplateBody = t.Object({
+  name: t.String({ minLength: 1 }),
+  subject: t.String({ minLength: 1 }),
+  contentHtml: t.Optional(t.String()),
+  contentPlain: t.Optional(t.String()),
+  emailType: t.Union([t.Literal('html'), t.Literal('plain'), t.Literal('both')]),
+  variables: t.Optional(t.Array(t.String())),
+});
+export type SaveTemplateBody = typeof SaveTemplateBody.static;
+
 export const BroadcastModel = new Elysia({ name: 'admin.broadcast.model' })
   .model({
     'admin.broadcast.CreateBroadcastBody': CreateBroadcastBody,
@@ -53,4 +68,6 @@ export const BroadcastModel = new Elysia({ name: 'admin.broadcast.model' })
     'admin.broadcast.StudentListQuery': StudentListQuery,
     'admin.broadcast.StudentSearchBody': StudentSearchBody,
     'admin.broadcast.TestSendBody': TestSendBody,
+    'admin.broadcast.GroupResolveBody': GroupResolveBody,
+    'admin.broadcast.SaveTemplateBody': SaveTemplateBody,
   });

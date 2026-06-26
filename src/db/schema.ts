@@ -462,3 +462,22 @@ export const emailBroadcastLogs = pgTable('email_broadcast_logs', {
   batchIdIdx: index('idx_ebl_batch_id').on(table.batchId),
   statusIdx: index('idx_ebl_status').on(table.status),
 }));
+
+// User-authored broadcast templates (inline HTML/plain content, shared across
+// ITSupport/Admin). Distinct from `emailTemplates`, which is file-path based and
+// used by the credentials module.
+export const broadcastTemplates = pgTable('broadcast_templates', {
+  id: serial('id').primaryKey(),
+  name: varchar('name', { length: 150 }).notNull(),
+  subject: varchar('subject', { length: 500 }).notNull(),
+  contentHtml: text('content_html'),
+  contentPlain: text('content_plain'),
+  emailType: varchar('email_type', { length: 10 }).default('html'),
+  variables: jsonb('variables'),
+  createdBy: varchar('created_by', { length: 100 }),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
+}, (table) => ({
+  nameIdx: index('idx_bt_name').on(table.name),
+  createdByIdx: index('idx_bt_created_by').on(table.createdBy),
+}));

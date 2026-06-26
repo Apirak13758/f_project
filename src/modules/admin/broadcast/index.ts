@@ -25,6 +25,62 @@ export const adminBroadcastModule = new Elysia({ prefix: '/admin/broadcast' })
       return { success: true, ...result };
     }, { body: 'admin.broadcast.StudentSearchBody' })
 
+    // ── Groups ──
+    .get('/groups', async () => {
+      const groups = await BroadcastService.listGroups();
+      return { success: true, groups };
+    })
+
+    .post('/groups/resolve', async ({ body }) => {
+      const result = await BroadcastService.resolveGroupRecipients(body.groups);
+      return { success: true, ...result };
+    }, { body: 'admin.broadcast.GroupResolveBody' })
+
+    // ── Templates (user-authored) ──
+    .get('/templates', async () => {
+      const result = await BroadcastService.listTemplates();
+      return { success: true, ...result };
+    })
+
+    .get('/templates/:id', async ({ params }) => {
+      try {
+        const template = await BroadcastService.getTemplate(Number(params.id));
+        return { success: true, template };
+      } catch (err: unknown) {
+        return status(404, { success: false, message: String((err as any)?.message ?? err) });
+      }
+    })
+
+    .post('/templates', async ({ body, authUser }) => {
+      try {
+        const result = await BroadcastService.createTemplate(body, authUser.uid);
+        await insertLog(authUser.uid, 'create_broadcast_template', { templateId: result.templateId, name: body.name });
+        return { success: true, ...result };
+      } catch (err: unknown) {
+        return status(400, { success: false, message: String((err as any)?.message ?? err) });
+      }
+    }, { body: 'admin.broadcast.SaveTemplateBody' })
+
+    .put('/templates/:id', async ({ params, body, authUser }) => {
+      try {
+        const result = await BroadcastService.updateTemplate(Number(params.id), body, authUser.uid);
+        await insertLog(authUser.uid, 'update_broadcast_template', { templateId: result.templateId, name: body.name });
+        return { success: true, ...result };
+      } catch (err: unknown) {
+        return status(400, { success: false, message: String((err as any)?.message ?? err) });
+      }
+    }, { body: 'admin.broadcast.SaveTemplateBody' })
+
+    .delete('/templates/:id', async ({ params, authUser }) => {
+      try {
+        await BroadcastService.deleteTemplate(Number(params.id), authUser.uid);
+        await insertLog(authUser.uid, 'delete_broadcast_template', { templateId: Number(params.id) });
+        return { success: true, message: 'Template deleted' };
+      } catch (err: unknown) {
+        return status(404, { success: false, message: String((err as any)?.message ?? err) });
+      }
+    })
+
     // ── Stats ──
     .get('/stats', async () => {
       const stats = await BroadcastService.getQuickStats();

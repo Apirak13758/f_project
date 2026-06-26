@@ -21,7 +21,7 @@ const ROLE_HIERARCHY: Record<DbRole, number> = {
 const FEATURE_PERMISSIONS: Record<Feature, Set<DbRole>> = {
   ldap:         new Set(['ITSUPPORT', 'ADMIN']),
   email:        new Set(['ITSUPPORT', 'ADMIN']),
-  announcement: new Set(['ITSUPPORT', 'ADMIN']),
+  announcement: new Set(['DEVELOPER', 'ITSUPPORT', 'ADMIN']),
   logs:         new Set(['ITSUPPORT', 'ADMIN']),
   policy:       new Set(['ADMIN']),
 };

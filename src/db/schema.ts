@@ -42,6 +42,9 @@ export const topologyActionTypeEnum = pgEnum('topology_action_type', ['device_ad
 
 export const broadcastStatusEnum = pgEnum('broadcast_status', ['draft', 'auto_draft', 'pending', 'processing', 'completed', 'failed', 'cancelled']);
 
+// Website broadcast banner severity (warning = yellow, danger = red)
+export const broadcastLevelEnum = pgEnum('broadcast_level', ['warning', 'danger']);
+
 // --- TABLES DEFINITIONS ---
 
 // 1. Core System & Users
@@ -463,9 +466,24 @@ export const emailBroadcastLogs = pgTable('email_broadcast_logs', {
   statusIdx: index('idx_ebl_status').on(table.status),
 }));
 
-// User-authored broadcast templates (inline HTML/plain content, shared across
-// ITSupport/Admin). Distinct from `emailTemplates`, which is file-path based and
-// used by the credentials module.
+// 6. Website Broadcast Banner (landing-page announcements)
+export const siteBroadcasts = pgTable('site_broadcasts', {
+  id: serial('id').primaryKey(),
+  title: varchar('title', { length: 255 }).notNull(),
+  information: text('information').notNull(),
+  level: broadcastLevelEnum('level').notNull().default('warning'),
+  // 'banner_only' = scrolling ticker only; 'auto_popup' = auto-open detail popup on page load
+  displayMode: varchar('display_mode', { length: 20 }).notNull().default('banner_only'),
+  dueDate: timestamp('due_date', { withTimezone: true }),
+  active: boolean('active').notNull().default(true),
+  createdBy: varchar('created_by', { length: 100 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => ({
+  activeIdx: index('idx_sb_active').on(table.active),
+  dueDateIdx: index('idx_sb_due_date').on(table.dueDate),
+}));
+
 export const broadcastTemplates = pgTable('broadcast_templates', {
   id: serial('id').primaryKey(),
   name: varchar('name', { length: 150 }).notNull(),

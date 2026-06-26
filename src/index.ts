@@ -7,11 +7,15 @@ import { ip } from "elysia-ip";
 import { authModule } from './modules/auth';
 import { usersModule } from './modules/users';
 import { ldapAdminModule } from './modules/admin/ldap';
+import { dnsAdminModule } from './modules/admin/dns';
+import { authentikAdminModule } from './modules/admin/authentik';
 import { adminUsersModule } from './modules/admin/users';
 import { adminLogsModule } from './modules/admin/logs';
 import { adminBroadcastModule } from './modules/admin/broadcast';
 import { startBroadcastWorker } from './modules/admin/broadcast/service';
 import { adminEmailCredentialsModule } from './modules/admin/ldap/email-credentials';
+import { adminAnnouncementsModule } from './modules/admin/announcements';
+import { broadcastPublicModule } from './modules/broadcast-public';
 
 const FRONTEND_ORIGIN = process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173';
 
@@ -36,10 +40,14 @@ const app = new Elysia()
   .use(authModule)          // POST /auth/login
   .use(usersModule)         // GET  /users/search
   .use(ldapAdminModule)     // /admin/ldap/* (protected: ADMIN only)
+  .use(dnsAdminModule)      // /admin/dns/*  (protected: ADMIN only)
+  .use(authentikAdminModule) // /admin/authentik/* (protected: ldap feature)
   .use(adminUsersModule)    // /admin/users/* (protected: ADMIN only)
   .use(adminLogsModule)     // /admin/logs/*  (protected: ADMIN only)
   .use(adminBroadcastModule) // /admin/broadcast/* (protected: email feature)
   .use(adminEmailCredentialsModule) // /admin/ldap/email-credentials/* (protected: ADMIN only)
+  .use(adminAnnouncementsModule) // /admin/announcements/* (protected: announcement feature)
+  .use(broadcastPublicModule)    // /broadcast/active (public — landing banner)
 
   .onError(({ error, set }) => {
     console.error('[GLOBAL] Unhandled error:', error);

@@ -142,4 +142,18 @@ export const dnsAdminModule = new Elysia({ prefix: '/admin/dns' })
         return status(500, { success: false, message: ldapErrorMessage(err) });
       }
     }, { body: 'dns.DaDeleteZoneRecord' })
+
+    .post('/da/zone/record/edit', async ({ body, authUser }) => {
+      try {
+        const result = await DnsAdminService.editDirectAdminZoneRecord(
+          body.serverId, body.domain,
+          body.oldType, body.oldName, body.oldValue, body.oldPriority,
+          body.newType, body.newName, body.newValue, body.newTtl, body.newPriority,
+        );
+        if (result.success) await insertLog(authUser.uid, 'edit_directadmin_record', { serverId: body.serverId, domain: body.domain, oldName: body.oldName, newName: body.newName });
+        return result;
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'dns.DaEditZoneRecord' })
   );

@@ -74,6 +74,14 @@ function parseResponse(body: string): { error: string; text: string } {
   }
 }
 
+// Newer DA returns the updated BIND zone file on successful write ops instead of error=0&text=...
+function parseWriteResponse(body: string): void {
+  const trimmed = body.trim()
+  if (trimmed.startsWith('$TTL') || trimmed.startsWith('; Zone') || /\d+\s+IN\s+SOA/i.test(trimmed)) return
+  const { error, text } = parseResponse(body)
+  if (error !== '0') throw new Error(text || 'DirectAdmin returned an error')
+}
+
 // ── DNS record types ──
 
 export interface DaZoneRecord {
@@ -222,8 +230,7 @@ export async function addDomain(serverId: string, domain: string): Promise<{ suc
     method: 'POST',
     body: new URLSearchParams({ action: 'add', domain }).toString(),
   })
-  const { error, text } = parseResponse(body)
-  if (error !== '0') throw new Error(text || 'DirectAdmin returned an error')
+  parseWriteResponse(body)
   return { success: true, message: `Added domain "${domain}" successfully` }
 }
 
@@ -276,8 +283,7 @@ export async function deleteDomain(serverId: string, domain: string): Promise<{ 
     method: 'POST',
     body: new URLSearchParams(params).toString(),
   })
-  const { error, text } = parseResponse(body)
-  if (error !== '0') throw new Error(text || 'DirectAdmin returned an error')
+  parseWriteResponse(body)
   return { success: true, message: `Deleted domain "${domain}" successfully` }
 }
 
@@ -317,8 +323,7 @@ export async function addZoneRecord(
   const body = owner
     ? await daFetchAsUser(server, owner, '/CMD_API_DNS_CONTROL', init)
     : await daFetch(server, '/CMD_API_DNS_CONTROL', init)
-  const { error, text } = parseResponse(body)
-  if (error !== '0') throw new Error(text || 'DirectAdmin returned an error')
+  parseWriteResponse(body)
   return { success: true, message: `Added ${type} record for "${name}"` }
 }
 
@@ -338,7 +343,6 @@ export async function deleteZoneRecord(
   const body = owner
     ? await daFetchAsUser(server, owner, '/CMD_API_DNS_CONTROL', init)
     : await daFetch(server, '/CMD_API_DNS_CONTROL', init)
-  const { error, text } = parseResponse(body)
-  if (error !== '0') throw new Error(text || 'DirectAdmin returned an error')
+  parseWriteResponse(body)
   return { success: true, message: `Deleted ${type} record for "${name}"` }
 }

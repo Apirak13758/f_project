@@ -281,6 +281,16 @@ export const ldapAdminModule = new Elysia({ prefix: '/admin/ldap' })
       }
     }, { body: 'ldap.DeleteGroup' })
 
+    .post('/groups/create', async ({ body, authUser }) => {
+      try {
+        const result = await LdapAdminService.createGroup(body.serverId, body.groupCn);
+        if (result.success) await insertLog(authUser.uid, 'create_group', { serverId: body.serverId, groupCn: body.groupCn });
+        return result;
+      } catch (err: unknown) {
+        return status(500, { success: false, message: ldapErrorMessage(err) });
+      }
+    }, { body: 'ldap.CreateGroup' })
+
     .post('/lock-account', async ({ body, authUser }) => {
       try {
         const result = await LdapAdminService.lockAccountTimed(body.serverId, body.uid, body.durationMinutes);

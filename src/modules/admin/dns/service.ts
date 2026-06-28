@@ -19,4 +19,12 @@ export abstract class DnsAdminService {
   static listDirectAdminZoneRecords(serverId: string, domain: string) { return daService.listZoneRecords(serverId, domain); }
   static addDirectAdminZoneRecord(...args: Parameters<typeof daService.addZoneRecord>) { return daService.addZoneRecord(...args); }
   static deleteDirectAdminZoneRecord(...args: Parameters<typeof daService.deleteZoneRecord>) { return daService.deleteZoneRecord(...args); }
+  static async editDirectAdminZoneRecord(
+    serverId: string, domain: string,
+    oldType: string, oldName: string, oldValue: string, oldPriority?: number,
+    newType: string = oldType, newName: string = oldName, newValue: string = oldValue, newTtl: number = 14400, newPriority?: number,
+  ) {
+    await daService.deleteZoneRecord(serverId, domain, oldType, oldName, oldValue, oldPriority);
+    return daService.addZoneRecord(serverId, domain, newType, newName, newValue, newTtl, newPriority);
+  }
 }

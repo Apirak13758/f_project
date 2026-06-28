@@ -133,6 +133,9 @@ export abstract class LdapAdminService {
   static deleteGroup(serverId: string, groupCn: string, groupDn?: string) {
     return ldapService.deleteGroup(serverId, groupCn, groupDn);
   }
+  static createGroup(serverId: string, groupCn: string) {
+    return ldapService.createGroup(serverId, groupCn);
+  }
   static lockAccountTimed(serverId: string, uid: string, durationMinutes: number) {
     return ldapService.lockAccountTimed(serverId, uid, durationMinutes);
   }

@@ -153,6 +153,13 @@ export const DeleteGroupBody = t.Object({
 });
 export type DeleteGroupBody = typeof DeleteGroupBody.static;
 
+// POST /groups/create
+export const CreateGroupBody = t.Object({
+  ...ServerIdBody,
+  groupCn: t.String({ minLength: 1 })
+});
+export type CreateGroupBody = typeof CreateGroupBody.static;
+
 // POST /lock-account
 export const LockAccountBody = t.Object({
   ...ServerIdBody,
@@ -224,6 +231,7 @@ export const LdapAdminModel = new Elysia({ name: 'ldap.admin.model' })
     'ldap.EventNumber':         EventNumberBody,
     'ldap.GroupMembers':        GroupMembersBody,
     'ldap.DeleteGroup':         DeleteGroupBody,
+    'ldap.CreateGroup':         CreateGroupBody,
     'ldap.LockAccount':         LockAccountBody,
     'ldap.TestLogin':           TestLoginBody,
     'ldap.BulkUpdate':          BulkUpdateBody,

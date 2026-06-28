@@ -868,8 +868,8 @@ export async function createSingleUser(
       try {
         await client.modify(groupDn, [mkChange('add', 'member', userDn)]);
       } catch (e: any) {
-        // code 20 = "already exists" (member already in group) — safe to ignore
-        if (!e.message?.includes('20') && !e.message?.toLowerCase().includes('already')) throw e;
+        // code 20 = attributeOrValueExists (OpenLDAP), code 68 = entryAlreadyExists (AD) — both mean member already present
+        if (e.code !== 20 && e.code !== 68) throw e;
       }
     }
 
@@ -1616,8 +1616,8 @@ export async function addMembersToGroup(
       try {
         await client.modify(resolvedDn, [mkChange('add', 'member', memberDn)]);
       } catch (e: any) {
-        // Ignore "already exists" / type 20 errors
-        if (!e.message?.includes('20') && !e.message?.toLowerCase().includes('already')) throw e;
+        // code 20 = attributeOrValueExists (OpenLDAP), code 68 = entryAlreadyExists (AD) — both mean member already present
+        if (e.code !== 20 && e.code !== 68) throw e;
       }
     }
     return { success: true, message: `เพิ่มสมาชิก ${memberDns.length} คน สำเร็จ` };
@@ -1641,7 +1641,7 @@ export async function removeMembersFromGroup(
         await client.modify(resolvedDn, [mkChange('delete', 'member', memberDn)]);
       } catch (e: any) {
         // Ignore "no such attribute" / type 16 errors
-        if (!e.message?.includes('16') && !e.message?.toLowerCase().includes('no such')) throw e;
+        if (e.code !== 16) throw e;
       }
     }
     return { success: true, message: `ลบสมาชิก ${memberDns.length} คน สำเร็จ` };
@@ -1783,6 +1783,32 @@ export async function deleteGroup(
     const resolvedDn = await resolveGroupDn(client, server, groupCn, groupDn);
     await client.del(resolvedDn);
     return { success: true, message: `ลบกลุ่ม ${groupCn} สำเร็จ` };
+  });
+}
+
+export async function createGroup(
+  serverId: string,
+  groupCn: string
+): Promise<LdapOperationResult> {
+  const server = getServerById(serverId);
+  if (!server) throw new Error(`LDAP server not found: ${serverId}`);
+
+  return withLdapClient(server, async (client) => {
+    await ensureGroupsOU(client, server);
+    const groupDn = `cn=${groupCn},ou=Groups,${server.baseDn}`;
+
+    if (server.directoryType === 'ad') {
+      await client.add(groupDn, {
+        objectClass: ['top', 'group'],
+        cn: groupCn,
+        sAMAccountName: groupCn,
+        groupType: '-2147483646'  // ponytail: Global Security Group; change to '-2147483644' for Domain Local
+      });
+    } else {
+      const placeholderMember = server.bindDn || `cn=admin,${server.baseDn}`;
+      await client.add(groupDn, { objectClass: ['groupOfNames'], cn: groupCn, member: placeholderMember });
+    }
+    return { success: true, message: `สร้างกลุ่ม ${groupCn} สำเร็จ` };
   });
 }
 

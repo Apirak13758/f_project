@@ -87,6 +87,22 @@ export const DaDeleteZoneRecordBody = t.Object({
 });
 export type DaDeleteZoneRecordBody = typeof DaDeleteZoneRecordBody.static;
 
+// POST /da/zone/record/edit (delete old + add new)
+export const DaEditZoneRecordBody = t.Object({
+  serverId: t.String(),
+  domain: t.String(),
+  oldType: t.String(),
+  oldName: t.String(),
+  oldValue: t.String(),
+  oldPriority: t.Optional(t.Number()),
+  newType: t.String(),
+  newName: t.String(),
+  newValue: t.String(),
+  newTtl: t.Number({ default: 14400 }),
+  newPriority: t.Optional(t.Number()),
+});
+export type DaEditZoneRecordBody = typeof DaEditZoneRecordBody.static;
+
 export const DnsAdminModel = new Elysia({ name: 'dns-admin-model' }).model({
   'dns.UpdateRecord': UpdateRecordBody,
   'dns.CreateRecord': CreateRecordBody,
@@ -95,4 +111,5 @@ export const DnsAdminModel = new Elysia({ name: 'dns-admin-model' }).model({
   'dns.DaDeleteDomain': DaDeleteDomainBody,
   'dns.DaAddZoneRecord': DaAddZoneRecordBody,
   'dns.DaDeleteZoneRecord': DaDeleteZoneRecordBody,
+  'dns.DaEditZoneRecord': DaEditZoneRecordBody,
 });

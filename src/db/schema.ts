@@ -486,12 +486,16 @@ export const siteBroadcasts = pgTable('site_broadcasts', {
 
 export const broadcastTemplates = pgTable('broadcast_templates', {
   id: serial('id').primaryKey(),
-  name: varchar('name', { length: 255 }).notNull(),
-  title: varchar('title', { length: 255 }).notNull(),
-  information: text('information').notNull(),
-  level: broadcastLevelEnum('level').notNull().default('warning'),
+  name: varchar('name', { length: 150 }).notNull(),
+  subject: varchar('subject', { length: 500 }).notNull(),
+  contentHtml: text('content_html'),
+  contentPlain: text('content_plain'),
+  emailType: varchar('email_type', { length: 10 }).default('html'),
+  variables: jsonb('variables'),
   createdBy: varchar('created_by', { length: 100 }),
-  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  createdAt: timestamp('created_at').defaultNow(),
+  updatedAt: timestamp('updated_at').defaultNow(),
 }, (table) => ({
   nameIdx: index('idx_bt_name').on(table.name),
+  createdByIdx: index('idx_bt_created_by').on(table.createdBy),
 }));

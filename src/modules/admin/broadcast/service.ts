@@ -1,9 +1,12 @@
 import { db } from '../../../db';
-import { emailBroadcasts, emailBroadcastLogs } from '../../../db/schema';
+import { emailBroadcasts, emailBroadcastLogs, broadcastTemplates } from '../../../db/schema';
 import { eq, and, inArray, notInArray, desc, count, sql } from 'drizzle-orm';
 import * as ldapService from '../../../services/ldap.service';
 import * as mailService from '../../../services/mail.service';
-import type { CreateBroadcastBody, SaveDraftBody, BroadcastListQuery, StudentListQuery } from './model';
+import type { CreateBroadcastBody, SaveDraftBody, BroadcastListQuery, StudentListQuery, SaveTemplateBody } from './model';
+
+// Broadcasts target the internal Active Directory server.
+const BROADCAST_SERVER_ID = 'itkmitl';
 
 // ── Types ──
 
@@ -109,6 +112,200 @@ export async function getStudentCount() {
   }
 }
 
+// ── Group helpers ──
+
+export interface GroupSummary {
+  cn: string;
+  dn: string;
+  memberCount: number;
+}
+
+export interface ResolvedGroupRecipient {
+  uid: string;
+  displayName: string;
+  email: string;
+}
+
+/** List groups available for targeting (cn + dn + member count, no member payload). */
+export async function listGroups(): Promise<GroupSummary[]> {
+  try {
+    const groups = await ldapService.getGroups(BROADCAST_SERVER_ID);
+    return groups
+      .map(g => ({ cn: g.cn, dn: g.dn, memberCount: g.memberCount }))
+      .sort((a, b) => a.cn.localeCompare(b.cn));
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Expand and validate the members of the selected groups.
+ *
+ * Groups may nest: a member DN can point at another group rather than a user, so
+ * resolution recurses into nested groups (with a visited guard against cycles).
+ * A member is "valid" when it resolves to a directory user that has a mailbox and
+ * an enabled account (any role). Returns the deduplicated recipient list plus a
+ * per-group breakdown — `valid` counts every user reachable from the group
+ * (including via nested groups), `skipped` counts direct members that resolve to
+ * neither a usable user nor a known group (e.g. disabled / no-mail / external).
+ */
+export async function resolveGroupRecipients(groupCns: string[]) {
+  const wanted = new Set(groupCns.map(c => c.toLowerCase()));
+  if (wanted.size === 0) {
+    return { recipients: [] as ResolvedGroupRecipient[], groups: [], totalValid: 0 };
+  }
+
+  const [allGroups, allUsers] = await Promise.all([
+    ldapService.getGroups(BROADCAST_SERVER_ID),
+    ldapService.getUsers(BROADCAST_SERVER_ID),
+  ]);
+
+  // Index enabled, mail-bearing users by DN (lower-cased) to match member DNs.
+  const usersByDn = new Map<string, typeof allUsers[number]>();
+  for (const u of allUsers) {
+    if (u.accountStatus.isDisabled || !u.mail) continue;
+    if (u.dn) usersByDn.set(u.dn.toLowerCase(), u);
+  }
+
+  // Index groups by DN (for nested-member lookups) and by CN (for the selection).
+  const groupsByDn = new Map<string, typeof allGroups[number]>();
+  const groupsByCn = new Map<string, typeof allGroups[number]>();
+  for (const g of allGroups) {
+    if (g.dn) groupsByDn.set(g.dn.toLowerCase(), g);
+    groupsByCn.set(g.cn.toLowerCase(), g);
+  }
+
+  const recipientsByEmail = new Map<string, ResolvedGroupRecipient>();
+
+  // Recursively collect resolvable users reachable from a group. `into` accumulates
+  // the emails for this top-level group's stat; `visited` guards against cycles and
+  // re-expanding a shared nested group within the same traversal.
+  function collect(group: typeof allGroups[number], visited: Set<string>, into: Set<string>) {
+    const gdn = (group.dn ?? '').toLowerCase();
+    if (gdn && visited.has(gdn)) return;
+    if (gdn) visited.add(gdn);
+
+    for (const raw of group.members) {
+      const key = raw.toLowerCase();
+
+      const user = usersByDn.get(key);
+      if (user?.mail) {
+        const email = user.mail.toLowerCase();
+        into.add(email);
+        if (!recipientsByEmail.has(email)) {
+          recipientsByEmail.set(email, {
+            uid: user.uid,
+            displayName: user.displayName || user.cn || user.mail,
+            email: user.mail,
+          });
+        }
+        continue;
+      }
+
+      const nested = groupsByDn.get(key);
+      if (nested) collect(nested, visited, into);
+      // else: member is a disabled / no-mail user or an external/unknown DN → skipped
+    }
+  }
+
+  const groupStats: { cn: string; total: number; valid: number; skipped: number }[] = [];
+
+  for (const cn of wanted) {
+    const g = groupsByCn.get(cn);
+    if (!g) continue;
+
+    const into = new Set<string>();
+    collect(g, new Set<string>(), into);
+
+    // Skipped = direct members that are neither a usable user nor a known group.
+    let skipped = 0;
+    for (const raw of g.members) {
+      const key = raw.toLowerCase();
+      if (usersByDn.has(key) || groupsByDn.has(key)) continue;
+      skipped++;
+    }
+
+    groupStats.push({ cn: g.cn, total: g.memberCount, valid: into.size, skipped });
+  }
+
+  const recipients = [...recipientsByEmail.values()];
+  return { recipients, groups: groupStats, totalValid: recipients.length };
+}
+
+// ── Templates (user-authored, shared) ──
+
+export async function listTemplates() {
+  try {
+    const rows = await db
+      .select()
+      .from(broadcastTemplates)
+      .orderBy(desc(broadcastTemplates.updatedAt));
+    return { templates: rows };
+  } catch {
+    return { templates: [] };
+  }
+}
+
+export async function getTemplate(id: number) {
+  const [row] = await db.select().from(broadcastTemplates).where(eq(broadcastTemplates.id, id));
+  if (!row) throw new Error('Template not found');
+  return row;
+}
+
+export async function createTemplate(body: SaveTemplateBody, userId: string) {
+  const name = body.name?.trim();
+  if (!name) throw new Error('Template name is required');
+  if (!body.subject?.trim()) throw new Error('Subject is required');
+
+  const [inserted] = await db
+    .insert(broadcastTemplates)
+    .values({
+      name,
+      subject: body.subject.trim(),
+      contentHtml: body.contentHtml ?? '',
+      contentPlain: body.contentPlain ?? '',
+      emailType: body.emailType ?? 'html',
+      variables: body.variables ?? null,
+      createdBy: userId,
+    })
+    .returning({ id: broadcastTemplates.id });
+
+  return { templateId: inserted.id };
+}
+
+export async function updateTemplate(id: number, body: SaveTemplateBody, _userId: string) {
+  const name = body.name?.trim();
+  if (!name) throw new Error('Template name is required');
+  if (!body.subject?.trim()) throw new Error('Subject is required');
+
+  const [updated] = await db
+    .update(broadcastTemplates)
+    .set({
+      name,
+      subject: body.subject.trim(),
+      contentHtml: body.contentHtml ?? '',
+      contentPlain: body.contentPlain ?? '',
+      emailType: body.emailType ?? 'html',
+      variables: body.variables ?? null,
+      updatedAt: new Date(),
+    })
+    .where(eq(broadcastTemplates.id, id))
+    .returning({ id: broadcastTemplates.id });
+
+  if (!updated) throw new Error('Template not found');
+  return { templateId: updated.id };
+}
+
+export async function deleteTemplate(id: number, _userId: string) {
+  const [deleted] = await db
+    .delete(broadcastTemplates)
+    .where(eq(broadcastTemplates.id, id))
+    .returning({ id: broadcastTemplates.id });
+
+  if (!deleted) throw new Error('Template not found');
+  return { deleted: true };
+}
+
 // ── Resolve recipients ──
 
 async function resolveRecipients(recipients: 'all' | string[]): Promise<BroadcastRecipient[]> {
@@ -128,8 +325,11 @@ async function resolveRecipients(recipients: 'all' | string[]): Promise<Broadcas
       username: s.uid,
     }));
   } else {
-    const byUid = new Map(students.map(s => [s.uid, s]));
-    const byEmail = new Map(students.map(s => [s.mail!, s]));
+    // Look up names against ALL enabled users with a mailbox (not just students),
+    // so group-derived / non-student emails still personalize with a real name.
+    const enabled = allUsers.filter(u => !u.accountStatus.isDisabled && u.mail);
+    const byUid = new Map(enabled.map(s => [s.uid, s]));
+    const byEmail = new Map(enabled.map(s => [s.mail!, s]));
 
     for (const r of recipients) {
       const student = byUid.get(r) ?? byEmail.get(r);

@@ -1,5 +1,5 @@
 const { google } = require('googleapis');
-import type { NetworkNode, NetworkEdge, NetworkMetric, Device } from '../types';
+import type { Device } from '../types';
 
 const spreadsheetId = process.env.GOOGLE_SHEETS_ID!;
 const keyFile = './src/services/google.json';
@@ -95,9 +95,9 @@ export class GoogleSheetsService {
           deviceName: rowObj['Device Name'] || '',
           rackName: rowObj['Rack+Name'] || '',
           description: rowObj['Description'] || '',
-          deviceDetailIPType: rowObj['Device Detail IP Type'] || '',
+          deviceDetailIPType: rowObj['Device Detail'] || '',
           deviceDetail: rowObj['Device Detail'] || '',
-          status: rowObj['Status'] || 'Active',
+          status: rowObj['Status'] || '',
           vlan: rowObj['VLAN'] || '',
           typeOfIP: rowObj['Type of IP'] || '',
           accessIP: rowObj['Access IP'] || '',

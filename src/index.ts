@@ -19,6 +19,7 @@ app.group('/api/v1', (api) => {
   api.get('/devices', async () => {
     try {
       const devices = await sheetsService.getDevices();
+      console.log(typeof devices)
       return { success: true, data: devices };
     } catch (error) {
       console.error('Error fetching devices:', error);
@@ -35,6 +36,34 @@ app.group('/api/v1', (api) => {
         return { success: false, error: 'Device not found' };
       }
       return { success: true, data: device };
+    } catch (error) {
+      console.error('Error fetching device:', error);
+      return { success: false, error: 'Failed to fetch device' };
+    }
+  });
+
+  // Get filtered devices by multiple query parameters.
+  // to use /api/v1/devices/filter?vendor=TP-Link&status=Active
+  api.get('/devices/filter', async ({ query }) => {
+    try {
+      const filters = query as Record<string, string>;
+      const filterKeys = Object.keys(filters);
+
+      if (!filterKeys.length) {
+        return { success: false, error: 'No filter parameters provided' };
+      }
+
+      const devices = await sheetsService.getDevices();
+      const filteredDevices = devices.filter((device) =>
+        filterKeys.every((key) => {
+          const deviceValue = String((device as any)[key] ?? '').toLowerCase();
+          const filterValue = String(filters[key]).toLowerCase();
+          //console.log(deviceValue, filterValue, deviceValue.includes(filterValue));
+          return deviceValue.includes(filterValue);
+        })
+      );
+
+      return { success: true, data: filteredDevices };
     } catch (error) {
       console.error('Error fetching device:', error);
       return { success: false, error: 'Failed to fetch device' };

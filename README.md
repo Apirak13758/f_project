@@ -1,15 +1,12 @@
-# Network Data Visualization WebSocket Server
+# Network Data Visualization Server
 
 A TypeScript-based WebSocket server built with [ElysiaJS](https://elysiajs.com/) for real-time network data visualization, with Google Sheets integration for data storage.
 
 ## Features
 
-- ✅ Real-time WebSocket communication
 - ✅ Google Sheets integration for data persistence
 - ✅ RESTful API for CRUD operations
-- ✅ Automatic broadcasting to all connected clients
 - ✅ TypeScript support
-- ✅ Network data: nodes, edges, metrics
 
 ## Prerequisites
 
@@ -55,23 +52,15 @@ PORT=3000
 HOST=0.0.0.0
 
 # Sheet Names
-NODES_SHEET=Nodes
-EDGES_SHEET=Edges
-METRICS_SHEET=Metrics
+DEVICES_SHEET=Device
 ```
 
 ### 4. Google Sheets Setup
 
 Create three sheets in your Google Sheets document with the following headers:
 
-**Nodes Sheet:**
-- id, label, nodeType, status, x, y, description
-
-**Edges Sheet:**
-- id, source, target, label, weight, edgeType, description
-
-**Metrics Sheet:**
-- id, timestamp, nodeId, metricName, value, unit
+**Device Sheet:**
+- id, rack, vendor, deviceType, deviceName, rackName, description, deviceDetail, status, vlan,typeOfIP, accessIP, accessType, assetNumber, serialNumber, credentialHint, notes
 
 ## Running
 
@@ -104,31 +93,20 @@ npm start
 GET /health
 ```
 
-#### Network Data
+#### APIdia
 ```
-GET /api/v1/network
-GET /api/v1/nodes
-GET /api/v1/edges
-GET /api/v1/metrics
+GET /api/v1/devices
 ```
-
-#### Get Specific Node
+GET /api/v1/devices/:id
 ```
-GET /api/v1/nodes/:id
+GET /api/v1/devices/filter
 ```
-
-#### Create Data
+POST /api/v1/devices
 ```
-POST /api/v1/nodes
-POST /api/v1/edges
-POST /api/v1/metrics
+PATCH /api/v1/devices/:id
 ```
-
-#### Update Data
-```
-PATCH /api/v1/nodes/:id
-```
-
+### WIP ###
+------------------------
 ### WebSocket API
 
 Connect to: `ws://localhost:3000/ws`
@@ -200,94 +178,6 @@ ws.onclose = () => {
   console.log('Disconnected');
 };
 ```
-
-### Using REST API
-
-```bash
-# Get all nodes
-curl http://localhost:3000/api/v1/nodes
-
-# Add a new node
-curl -X POST http://localhost:3000/api/v1/nodes \
-  -H "Content-Type: application/json" \
-  -d '{
-    "id": "node1",
-    "label": "Server 1",
-    "nodeType": "server",
-    "status": "active",
-    "x": 100,
-    "y": 200
-  }'
-
-# Add an edge
-curl -X POST http://localhost:3000/api/v1/edges \
-  -H "Content-Type: application/json" \
-  -d '{
-    "id": "edge1",
-    "source": "node1",
-    "target": "node2",
-    "weight": 5,
-    "edgeType": "connection"
-  }'
-
-# Update a node
-curl -X PATCH http://localhost:3000/api/v1/nodes/node1 \
-  -H "Content-Type: application/json" \
-  -d '{
-    "status": "inactive"
-  }'
-```
-
-## Project Structure
-
-```
-src/
-├── index.ts              # Main server entry point
-├── types.ts              # TypeScript type definitions
-└── services/
-    └── googleSheets.ts   # Google Sheets integration
-```
-
-## Data Types
-
-### NetworkNode
-- `id`: Unique identifier
-- `label`: Display label
-- `nodeType`: Type of node (e.g., server, client)
-- `status`: Current status (active, inactive, warning, error)
-- `x`, `y`: Position coordinates
-- `metadata`: Additional custom data
-
-### NetworkEdge
-- `id`: Unique identifier
-- `source`: Source node ID
-- `target`: Target node ID
-- `label`: Display label
-- `weight`: Connection weight/strength
-- `edgeType`: Type of connection
-- `metadata`: Additional custom data
-
-### NetworkMetric
-- `id`: Unique identifier
-- `timestamp`: When the metric was recorded
-- `nodeId`: Associated node ID
-- `metricName`: Name of the metric
-- `value`: Metric value
-- `unit`: Unit of measurement
-
-## Troubleshooting
-
-### Google Sheets Connection Issues
-- Verify service account has access to the sheet
-- Check environment variables are correctly set
-- Ensure Sheets API is enabled in Google Cloud
-- Check that sheet names match your configuration
-
-### WebSocket Connection Issues
-- Verify server is running
-- Check firewall settings
-- Ensure correct hostname and port
-- Check browser console for errors
 
 ## License
 

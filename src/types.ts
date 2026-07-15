@@ -7,7 +7,6 @@ export interface Device {
   deviceName: string;
   rackName: string;
   description: string;
-  deviceDetailIPType: string;
   deviceDetail: string;
   status: 'Active' | 'Inactive' | 'Maintenance';
   vlan: string;

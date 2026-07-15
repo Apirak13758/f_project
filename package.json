@@ -1,29 +1,36 @@
 {
-  "name": "SupportHub-Backend-New",
-  "version": "1.0.50",
+  "name": "network-data-viz-server",
+  "version": "1.0.0",
+  "description": "TypeScript ElysiaJS WebSocket server for network data visualization with Google Sheets",
+  "main": "dist/index.js",
+  "type": "module",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "bun run --watch src/index.ts"
+    "dev": "bun run --hot src/index.ts",
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "clean": "rm -rf dist"
   },
+  "keywords": [
+    "elysia",
+    "websocket",
+    "network-visualization",
+    "google-sheets"
+  ],
+  "author": "",
+  "license": "MIT",
   "dependencies": {
-    "@elysiajs/bearer": "^1.4.3",
-    "@elysiajs/cors": "^1.4.1",
-    "@elysiajs/jwt": "^1.4.1",
-    "@types/nodemailer": "^8.0.1",
-    "drizzle-orm": "^0.45.2",
+    "@googleapis/sheets": "^13.0.2",
+    "crypto": "^1.0.1",
     "elysia": "latest",
-    "elysia-ip": "^1.0.10",
-    "elysia-remote-dts": "^1.0.3",
-    "ldapts": "^8.1.7",
-    "mysql2": "^3.20.0",
-    "nodemailer": "^9.0.0",
-    "openid-client": "^6.8.4",
-    "postgres": "^3.4.8"
+    "express": "^5.2.1",
+    "express-session": "^1.19.0",
+    "google-auth-library": "^9.0.0",
+    "google-spreadsheet": "^3.3.0",
+    "googleapis": "^173.0.0"
   },
   "devDependencies": {
-    "@types/pg": "^8.20.0",
+    "@types/bun": "latest",
     "bun-types": "latest",
-    "drizzle-kit": "^0.31.10"
-  },
-  "module": "src/index.js"
+    "typescript": "^5.3.0"
+  }
 }

@@ -1,188 +1,130 @@
-# Network Data Visualization Server
+# SupportHub Backend
 
-A TypeScript-based WebSocket server built with [ElysiaJS](https://elysiajs.com/) for real-time network data visualization, with Google Sheets integration for data storage.
-
-## Features
-
-- ✅ Google Sheets integration for data persistence
-- ✅ RESTful API for CRUD operations
-- ✅ TypeScript support
+A TypeScript ElysiaJS server that exposes all Google Sheets data from the Device & Service Information spreadsheet as REST APIs.
 
 ## Prerequisites
 
-- Node.js 18+ or [Bun](https://bun.sh/)
-- Google Cloud Project with Sheets API enabled
-- Service Account credentials for Google Sheets access
+- **Runtime**: Node.js 18+ or Bun
+- **Google Cloud**: A project with Sheets API enabled and a service account key (`src/services/google.json`)
+- **Spreadsheet**: The shared sheet at `GOOGLE_SHEETS_ID` containing all data sheets
 
-## Setup
-
-### 1. Install Dependencies
+## Installation
 
 ```bash
-# Using Bun
-bun install
-
-# Using npm
-npm install
-
-# Using yarn
-yarn install
+bun install   # or: npm install
 ```
 
-### 2. Configure Google Sheets
+## Configuration
 
-1. Create a Google Cloud Project
-2. Enable the Google Sheets API
-3. Create a Service Account and download the JSON key
-4. Share your Google Sheet with the service account email
-5. Copy the sheet ID from the URL
+Copy `.env.example` to `.env` and fill in the values. All required variables are documented below.
 
-### 3. Environment Configuration
-
-Create a `.env` file in the root directory:
-
-```env
-# Google Sheets Configuration
-GOOGLE_SHEETS_ID=your-sheet-id-here
-GOOGLE_SERVICE_ACCOUNT_EMAIL=your-service-account@project-id.iam.gserviceaccount.com
-GOOGLE_PRIVATE_KEY=-----BEGIN PRIVATE KEY-----\nYour\nKey\nHere\n-----END PRIVATE KEY-----
-
-# Server Configuration
-PORT=3000
-HOST=0.0.0.0
-
-# Sheet Names
-DEVICES_SHEET=Device
-```
-
-### 4. Google Sheets Setup
-
-Create three sheets in your Google Sheets document with the following headers:
-
-**Device Sheet:**
-- id, rack, vendor, deviceType, deviceName, rackName, description, deviceDetail, status, vlan,typeOfIP, accessIP, accessType, assetNumber, serialNumber, credentialHint, notes
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `GOOGLE_SHEETS_ID` | — | The Google Spreadsheet ID (extracted from the URL) |
+| `GOOGLE_SERVICE_ACCOUNT_EMAIL` | — | Service account email for Sheets API auth |
+| `GOOGLE_PRIVATE_KEY` | — | PEM-encoded private key for the service account |
+| `PORT` | `3000` | HTTP server port |
+| `HOST` | `0.0.0.0` | Bind address |
+| `DEVICES_SHEET` | `Device` | Sheet name for device records |
+| `SERVICES_SHEET` | `Services` | Sheet name for service records |
+| `VLAN_SHEET` | `VLAN` | Sheet name for VLAN records |
+| `PROFESSOR_SHEET` | `Professor` | Sheet name for professor records |
+| `WIRED_MGMT_SHEET` | `WiredMGMT Network` | Sheet name for wired management records |
+| `ALL_MGMT_SHEET` | `AllMGMT Server` | Sheet name for all-mgmt server records |
+| `NEW_PUBLIC_SHEET` | `NEWPublic 72` | Sheet name for new public IP records |
+| `UNIFI_SHEET` | `UniFi_Network` | Sheet name for UniFi network records |
 
 ## Running
 
 ### Development
 
 ```bash
-# Using Bun
 bun run dev
-
-# Using npm
-npm run dev
+# or: npm run dev
 ```
+
+Server starts at `http://localhost:3000`. WebSocket available at `ws://localhost:3000/ws`.
 
 ### Production
 
 ```bash
-# Build
-npm run build
-
-# Start
-npm start
+npm run build   # compiles to dist/
+npm start       # runs dist/index.js
 ```
 
-## API Documentation
+## API Endpoints
 
-### REST Endpoints
+All endpoints return `{ success, data }` on success and `{ success, error }` on failure.
 
-#### Health Check
-```
-GET /health
-```
+### Summary
 
-#### APIdia
-```
-GET /api/v1/devices
-```
-GET /api/v1/devices/:id
-```
-GET /api/v1/devices/filter
-```
-POST /api/v1/devices
-```
-PATCH /api/v1/devices/:id
-```
-### WIP ###
-------------------------
-### WebSocket API
+| Endpoint | Description |
+|----------|-------------|
+| `GET /health` | Health check with timestamp |
+| `GET /api/v1/summary` | Record counts across all sheets |
 
-Connect to: `ws://localhost:3000/ws`
+### Sheets (each supports GET list, GET filter, GET by ID, POST add, PATCH update)
 
-#### Message Types
+| Sheet | List | Filter | By ID | Add | Update |
+|-------|------|--------|-------|-----|--------|
+| Devices | `/api/v1/devices` | `/api/v1/devices/filter?vendor=TP-Link&status=Active` | `/api/v1/devices/:id` | `POST /api/v1/devices` | `PATCH /api/v1/devices/:id` |
+| Services | `/api/v1/services` | `/api/v1/services/filter?owner=Deeptech` | `/api/v1/services/:id` | `POST /api/v1/services` | `PATCH /api/v1/services/:id` |
+| VLANs | `/api/v1/vlans` | `/api/v1/vlans/filter?vlan=1000` | `/api/v1/vlans/:id` | `POST /api/v1/vlans` | `PATCH /api/v1/vlans/:id` |
+| Professors | `/api/v1/professors` | `/api/v1/professors/filter?name=Sarayut` | `/api/v1/professors/:id` | `POST /api/v1/professors` | `PATCH /api/v1/professors/:id` |
+| WiredMGMT | `/api/v1/wired-mgmt` | `/api/v1/wired-mgmt/filter?zone=MGMT` | `/api/v1/wired-mgmt/:id` | `POST /api/v1/wired-mgmt` | `PATCH /api/v1/wired-mgmt/:id` |
+| AllMGMT | `/api/v1/all-mgmt` | `/api/v1/all-mgmt/filter?isActive=true` | `/api/v1/all-mgmt/:id` | `POST /api/v1/all-mgmt` | `PATCH /api/v1/all-mgmt/:id` |
+| NEWPublic | `/api/v1/new-public` | `/api/v1/new-public/filter?vlan=381` | `/api/v1/new-public/:id` | `POST /api/v1/new-public` | `PATCH /api/v1/new-public/:id` |
+| UniFi | `/api/v1/unifi` | `/api/v1/unifi/filter?device=Switch` | `/api/v1/unifi/:id` | `POST /api/v1/unifi` | `PATCH /api/v1/unifi/:id` |
 
-**Sync (Initial Data)**
-```json
-{
-  "type": "sync",
-  "payload": {
-    "nodes": [...],
-    "edges": [...],
-    "metrics": [...],
-    "timestamp": "2024-01-01T00:00:00Z",
-    "version": "1.0.0"
-  },
-  "timestamp": "2024-01-01T00:00:00Z"
-}
+### Filter Syntax
+
+The `/filter` endpoint accepts any query parameter and performs case-insensitive substring matching on the corresponding field. Multiple parameters are AND-combined:
+
+```
+GET /api/v1/devices/filter?vendor=TP-Link&status=Active
+# Matches records where vendor contains "tp-link" AND status contains "active"
 ```
 
-**Subscribe**
-```json
-{
-  "type": "subscribe",
-  "payload": {},
-  "timestamp": "2024-01-01T00:00:00Z"
-}
+## Architecture
+
+### Sheet Services
+
+Each sheet has its own service class in `src/services/sheets/`:
+
+| File | Sheet | Rows (approx.) |
+|------|-------|-----------------|
+| `services.ts` | Services | 196 |
+| `vlan.ts` | VLAN | 1,038 |
+| `professor.ts` | Professor | 45 |
+| `wiredMgmt.ts` | WiredMGMT Network | 511 |
+| `allMgmtServer.ts` | AllMGMT Server | 1,531 |
+| `newPublic.ts` | NEWPublic 72 | 256 |
+| `unifi.ts` | UniFi_Network | 92 |
+
+Each service extends `BaseSheetService` and implements:
+- `getAll()` — reads all rows with header mapping
+- `getById(id)` — finds a record by its ID field
+- `add(record)` — appends a new row
+- `update(id, updates)` — writes back to the specific row
+- `filter(filters)` — case-insensitive substring matching
+
+### Data Flow
+
+```
+Google Sheet (source of truth)
+  ↓ readSheet() with header mapping
+Service class → typed records
+  ↓ REST endpoints
+Client API consumers
 ```
 
-**Update (Broadcasted to all clients)**
-```json
-{
-  "type": "update",
-  "payload": {
-    "action": "node_added",
-    "data": {...}
-  },
-  "timestamp": "2024-01-01T00:00:00Z"
-}
-```
+## Google Sheets Setup
 
-## Example Client Usage
-
-### Using WebSocket
-
-```typescript
-const ws = new WebSocket('ws://localhost:3000/ws');
-
-ws.onopen = () => {
-  console.log('Connected');
-  ws.send(JSON.stringify({
-    type: 'subscribe',
-    payload: {},
-    timestamp: new Date().toISOString()
-  }));
-};
-
-ws.onmessage = (event) => {
-  const message = JSON.parse(event.data);
-  console.log('Received:', message);
-};
-
-ws.onerror = (error) => {
-  console.error('WebSocket error:', error);
-};
-
-ws.onclose = () => {
-  console.log('Disconnected');
-};
-```
+1. Create a Google Cloud project and enable the **Google Sheets API**
+2. Create a **Service Account**, download the JSON key, save as `src/services/google.json`
+3. Share your spreadsheet with the service account email (`network-viz-server@data-visual-499106.iam.gserviceaccount.com`)
+4. Ensure all sheet names match the `*_SHEET` environment variables
 
 ## License
 
 MIT
-
-## Contributing
-
-Feel free to submit issues and enhancement requests!
